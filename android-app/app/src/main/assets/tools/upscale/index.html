@@ -278,7 +278,7 @@ body {
 }
 .st-gear:active { background: rgba(127, 127, 127, 0.14); }
 .st-gear svg { display: block; }
-/* 齿轮中间的孔用卡片底色挖出来：纯色卡片，跟着 --entry 一起换深浅 */
+/* 齿轮中间的孔拿卡片底色挖，卡片是纯色，跟着 --entry 一起变深浅 */
 .st-gear-hole { fill: var(--entry, #fff); }
 
 .st-layer {
@@ -335,7 +335,7 @@ body {
 }
 .st-row:active { background: rgba(127, 127, 127, 0.1); }
 .st-row-static, .st-row-static:active { background: transparent; cursor: default; }
-/* .st-row 自己带 display:flex，会盖掉 [hidden] 的 display:none，这里补回来 */
+/* .st-row 自己带 display:flex，把 [hidden] 的 display:none 盖掉了，补一条 */
 .st-row[hidden] { display: none; }
 .st-row-t {
   flex: 1 1 auto; min-width: 0;
@@ -349,7 +349,7 @@ body {
 .st-row-v { flex: 0 0 auto; font-size: 15px; color: var(--secondary, #8e8e93); }
 .st-chev { flex: 0 0 auto; width: 18px; height: 18px; opacity: 0.5; }
 
-/* 开关：51×31 的胶囊 + 27 的滑块，深色下底色也是同一套 */
+/* 开关：51×31 的胶囊，27 的滑块，深色下也是这一套 */
 .st-sw {
   position: relative; flex: 0 0 auto;
   width: 51px; height: 31px; padding: 0; margin: 0;
@@ -381,12 +381,12 @@ body {
 }
 .st-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
 
-/* 说明页：从工具页搬过来的说明列表，放进卡片里 */
+/* 说明页：从工具页搬过来的列表，塞进卡片 */
 .st-about-card { padding: 16px 18px 18px; }
 .st-about-card .tool-list { padding-left: 16px; font-size: 13.5px; line-height: 1.9; }
 .st-about-card .tool-list li + li { margin-top: 8px; }
 
-/* 发现新版本：居中弹窗，两个按钮平铺 */
+/* 发现新版本：居中弹窗，两个按钮并排 */
 .st-modal {
   position: fixed; inset: 0; z-index: 200;
   display: flex; align-items: center; justify-content: center;
@@ -683,7 +683,7 @@ body {
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
   }
-  /* 系统的深浅：安卓版问原生（Configuration.uiMode），网页 / 桌面才用媒体查询。
+  /* 系统深浅：安卓版问原生（Configuration.uiMode），网页和桌面走媒体查询。
      WebView 的 prefers-color-scheme 会被 App 主题带偏（系统是浅色也可能报 dark），
      上一版「一开跟随系统就变深色」就是这么来的，所以原生优先。 */
   function sysDark() {
@@ -691,7 +691,7 @@ body {
     return typeof n === "boolean" ? n : mq.matches;
   }
   function nowDark() { return state.follow ? sysDark() : state.dark; }
-  /* 原生能力：安卓版有 WowNative，桌面 / 网页版没有，一律降级。
+  /* 原生能力：安卓版有 WowNative，桌面和网页没有，当作没有处理。
      注意别给无参方法塞实参：Android 的 JS 桥接按方法签名反射调用，
      参数个数对不上会抛异常（被这里吞掉，但调用就白费了）。 */
   function native(fn, arg) {
@@ -722,13 +722,13 @@ body {
     }
   }
   function apply() {
-    /* 深浅一律写成明确的 data-theme，不再让媒体查询决定配色：
+    /* 深浅始终写成明确的 data-theme，不让媒体查询插手配色：
        跟随系统时用原生给的答案，手动时用选定的值。 */
     root.setAttribute("data-theme", nowDark() ? "dark" : "light");
     syncBars();
     render();
   }
-  /* 系统深色切换：跟随模式换肤，手动模式只重算状态栏 */
+  /* 系统切深色：跟随模式整页换肤，手动模式只重算状态栏 */
   function onSysChange() {
     if (state.follow) { apply(); return; }
     syncBars();
@@ -737,11 +737,11 @@ body {
   if (mq.addEventListener) mq.addEventListener("change", onSysChange);
   else if (mq.addListener) mq.addListener(onSysChange);
 
-  /* 安卓 Activity 在 uiMode 变化时会调这个：跟随模式要整页换肤，
+  /* Activity 遇到 uiMode 变化会调这里。跟随模式整页换肤，
      手动模式只需把状态栏再对齐一次 */
   window.__wowSyncNight = onSysChange;
 
-  /* ── 层级：设置列表 / 深色模式，各占一层历史，返回键逐层退 ── */
+  /* 层级：设置列表和深色模式各占一层历史，返回键一层层退 */
   var layer = document.getElementById("st-layer");
   var pageMain = document.getElementById("st-main");
   var pageTheme = document.getElementById("st-theme");
@@ -790,7 +790,7 @@ body {
   document.getElementById("st-open").addEventListener("click", openLayer);
   document.getElementById("st-close").addEventListener("click", function () { closeLayer(false); });
 
-  /* 二级页压一层历史，返回键 / 返回箭头都靠 history.back() 逐层退 */
+  /* 二级页压一层历史，返回键、返回箭头都走 history.back() */
   function push(name) {
     if (steps[steps.length - 1] === name) return;
     steps.push(name);
@@ -812,7 +812,7 @@ body {
 
   document.getElementById("st-sw-follow").addEventListener("click", function () {
     state.follow = !state.follow;
-    /* 刚关掉跟随时，把当前看到的亮度固化成手动值，避免界面闪一下 */
+    /* 刚关掉跟随的时候，把眼前这个亮度固化成手动值，免得闪一下 */
     if (!state.follow) state.dark = sysDark();
     save(); apply();
   });
@@ -822,7 +822,7 @@ body {
     save(); apply();
   });
 
-  /* ── 缓存 ── */
+  /* 缓存 */
   var cacheVal = document.getElementById("st-cache-val");
   var clearing = false;
 
@@ -873,7 +873,7 @@ body {
       setTimeout(function () { done(Number(freed) || 0); }, 80);
       return;
     }
-    /* 网页 / 桌面：只动 CacheStorage，设置项和页面历史都保留 */
+    /* 网页和桌面：只清 CacheStorage，设置和历史都留着 */
     if (window.caches && caches.keys) {
       caches.keys().then(function (ks) {
         return Promise.all(ks.map(function (k) { return caches.delete(k); }));
@@ -883,7 +883,7 @@ body {
     }
   });
 
-  /* ── 通知栏画质提升进度 ───────────────────────────────
+  /* 通知栏画质提升进度
      开关状态存在本机；真正能不能发通知由原生判断（Android 13 起要权限）。
      关掉时按钮下面直接写明「增强通知将不可见」，不留悬念。 */
   var NKEY = "wow.upscale.notify";
@@ -914,7 +914,7 @@ body {
     }
   }
   function askNotif(on) {
-    /* 原生返回 on / off / denied / unsupported；没有原生接口就是桌面版 */
+    /* 原生回 on / off / denied / unsupported，没有原生接口说明是桌面版 */
     var r = native("setNotify", on);
     if (r === null) return "unsupported";
     return String(r);
@@ -939,7 +939,7 @@ body {
   }
   renderNotif();
 
-  /* ── 保存目录 ───────────────────────────────────────
+  /* 保存目录
      点一下走系统目录选择器；改过之后卡片里多出「恢复默认保存目录」。 */
   var dirRow = document.getElementById("st-dir");
   var dirS = document.getElementById("st-dir-s");
@@ -971,9 +971,9 @@ body {
   }
   refreshDir();
 
-  /* ── 导出日志 ───────────────────────────────────────
-     原生把崩溃日志、系统信息、设置项和最近一次耗时写成一个 txt，
-     存到「下载」里，方便直接发给开发者。 */
+  /* 导出日志
+     原生把崩溃日志、系统信息、设置项和最近一次的耗时拼成一个 txt，落到
+     「下载」里，人可以直接发出去。 */
   var logRow = document.getElementById("st-log");
   if (logRow) {
     logRow.addEventListener("click", function () {
@@ -985,9 +985,9 @@ body {
     });
   }
 
-  /* ── 检查更新 ───────────────────────────────────────
-     安卓版：拉站点 /dl/upscale.json 比 versionCode，有新版就直接下载，
-     下完弹系统安装器；桌面版没有这套原生通道，只提示去下完整包。 */
+  /* 检查更新
+     安卓版拉站点的 /dl/upscale.json 比 versionCode，有新版本就下载，
+     下完叫系统安装器。桌面版没有这条原生通道，只能提示去下完整包。 */
   var upRow = document.getElementById("st-update");
   var upVal = document.getElementById("st-update-val");
   var appVer = "";
@@ -1000,7 +1000,7 @@ body {
   var updating = false;
   var installVer = "";
   var canUpdate = !!(window.WowNative && typeof window.WowNative.checkUpdate === "function");
-  /* 打开应用后的自动检查：成功失败都不弹 toast，只在查到新版时弹窗 */
+  /* 打开应用后自动查一次。成功失败都不弹 toast，查到新版才弹窗 */
   var autoChecking = false;
   var pending = null;
 
@@ -1016,7 +1016,7 @@ body {
     if (h) h.textContent = "发现新版本 v" + (d.versionName || "");
     if (p) p.textContent = "当前 v" + (d.currentName || appVer) + "，下载完自动打开安装器";
     if (n) n.textContent = d.notes || "";
-    /* 弹窗占一层历史，安卓返回键先关弹窗而不是退出页面 */
+    /* 弹窗占一层历史，安卓返回键先关弹窗，不会直接退出页面 */
     if (!dlgPushed) {
       try { history.pushState({ wowDialog: 1 }, ""); dlgPushed = true; } catch (e) {}
     }
@@ -1042,7 +1042,7 @@ body {
       if (!d.hasUpdate) {
         if (upVal) upVal.textContent = "已是最新 v" + (d.currentName || appVer);
         if (!auto) toast("已是最新版本 v" + (d.currentName || appVer));
-        /* 已经是新版了，之前下载的安装包（或被中断的残包）留着只是占空间，
+        /* 已经是最新了。之前下的包、或者下到一半的残包，留着纯占地方，
            这里让原生把 cache/update 清掉；装完新版后的第一次启动就走这条路。 */
         native("cleanUpdate");
         return;

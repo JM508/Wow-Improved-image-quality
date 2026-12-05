@@ -79,26 +79,30 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /* Wow 画质提升 · 安卓版
-   ────────────────────────────────────────────────────────────
-   应用里只有「画质提升」这一页：assets 里就 tools/upscale/index.html、
-   tools.js、wasm 运行时和两个 ONNX 模型（约 19MB），没有站点头尾、壁纸、
-   其它页面，也没有任何站内跳转，打开即用、断网可用。
-   页面映射到 https://appassets.androidplatform.net/（WebViewAssetLoader）。
-   为什么不用 file://：那不是安全上下文，fetch 模型、Blob worker、
-   WebAssembly.instantiateStreaming 全会被拦；映射到 https 后行为与线上一致。
 
-   资源处理没用官方 AssetsPathHandler，因为它是裸 AssetManager.open(path)：
-   1. 以 / 结尾的路径（本站大量目录式链接，入口就是 /tools/upscale/）
-      会因打开目录抛 IOException 而返回 null，WebView 转而真去解析
-      appassets.androidplatform.net，国内 DNS 劫持把它指到广告页 →
-      net::ERR_INVALID_RESPONSE，页面打不开。这里补 index.html。
-   2. 它按扩展名猜 MIME，.mjs / .wasm / .webmanifest 猜不准，
-      ES module 与流式 wasm 编译会失败。这里显式给全。
-   3. 顺手把 /sw.js 挡成 404：内容随 APK 更新，Service Worker 只会
-      把上一版页面缓存住，装新版后反而看到旧界面。
+   assets 里只有一个页面：tools/upscale/index.html，再加 tools.js、wasm 运行时
+   和两个 ONNX 模型，一共约 19MB。没有站点头尾、壁纸、别的页面，也没有站内
+   跳转，打开就能用，断网照常。
 
-   保存图片：页面给的是 blob: 链接，WebView 自己不会下载，所以由注入脚本
-   转成 data URL 交给 Java 写进系统「下载」目录。 */
+   页面用 WebViewAssetLoader 映射到 https://appassets.androidplatform.net/。
+   不走 file://：那不是安全上下文，fetch 模型、Blob worker、
+   WebAssembly.instantiateStreaming 全都会被拦下来。映射成 https 之后，行为和
+   线上一致。
+
+   资源没走官方的 AssetsPathHandler。它内部就是裸的 AssetManager.open(path)，
+   有三个坑：
+   1. 路径以 / 结尾时（本站一堆目录式链接，入口就是 /tools/upscale/），打开目录
+      抛 IOException，它返回 null，WebView 就真去解析 appassets.androidplatform.net，
+      国内 DNS 劫持把这名字指到广告页，最后 net::ERR_INVALID_RESPONSE，白屏。
+      这边自己补 index.html。
+   2. 它按扩展名猜 MIME，.mjs / .wasm / .webmanifest 都猜不准，ES module 加载和
+      流式 wasm 编译会失败。这边显式给全。
+   3. 顺带把 /sw.js 挡成 404。资源跟着 APK 走，Service Worker 只会把上一版页面
+      缓存住，装了新版反而看到旧界面。
+
+   保存图片是另一条路：页面给的是 blob: 链接，WebView 自己不下，靠注入的脚本转成
+   data URL 交给 Java 写盘。
+ */
 public class MainActivity extends Activity {
 
   private static final String HOST = "https://appassets.androidplatform.net";
@@ -106,28 +110,29 @@ public class MainActivity extends Activity {
   private static final int REQ_DIR = 1002;
   private static final int REQ_NOTIF = 1003;
 
-  /* 设置项的落盘位置：保存目录的 tree URI、通知开关 */
+  /* 设置项落盘：保存目录的 tree URI，和通知开关状态 */
   private static final String PREF = "wow_settings";
   private static final String K_DIR = "save_dir";
   private static final String K_NOTIF = "notify_progress";
   private static final String CH_PROGRESS = "upscale_progress";
   private static final int NID_PROGRESS = 7101;
 
-  /* 检查更新的清单与 APK 都在站点 /dl/ 下，主站和镜像各有一份。
-     主站 wow-d9s.pages.dev 走境外 CF，国内实测 10MB 安装包 20 秒还在 1%；
-     镜像域走国内节点，实测 3.3MB/s，所以清单默认从镜像拉，主站兜底。
-     镜像 2026-11-15 起有分享码门禁，连静态资源都要带 sharecode。
-     网络只在这一处用到，断网时一切照旧，点检查更新只会提示检查失败。 */
+  /* 更新清单和 APK 都在站点 /dl/ 下，主站和镜像各放一份。
+     主站 wow-d9s.pages.dev 在境外 CF 上，国内下 10MB 的包，20 秒才爬到 1%。
+     镜像域走国内节点，实测 3.3MB/s。所以清单默认从镜像拉，主站当后手。
+     镜像从 2026-11-15 起加了分享码门禁，连静态资源也要带 sharecode。
+     整个应用只有这一处联网。断网时别的都照旧，点检查更新只会提示检查失败。 */
   private static final String SHARE_CODE = "K5FOLVJHQR";
   private static final String MIRROR_BASE = "https://wow-blog.app.workbuddy.host";
   private static final String MAIN_BASE = "https://wow-d9s.pages.dev";
   private static final String UPDATE_MANIFEST = MIRROR_BASE + "/dl/upscale.json?sharecode=" + SHARE_CODE;
   private static final String UPDATE_MANIFEST_ALT = MAIN_BASE + "/dl/upscale.json";
-  /* 清单：DNS/握手在移动网络下会抖动，给 20 秒；下载：放宽到 60 秒，避免慢速时读超时打断 */
+  /* 清单 20 秒够用，移动网络下 DNS 和握手会抖。下载放到 60 秒，免得慢速时
+     读超时把连接掐了 */
   private static final int NET_TIMEOUT_MS = 20000;
   private static final int DOWNLOAD_TIMEOUT_MS = 60000;
 
-  /* 系统要求「允许安装未知应用」时，先记住这个包，回到前台再装 */
+  /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装 */
   private File pendingInstall;
 
   private WebView web;
@@ -241,7 +246,7 @@ public class MainActivity extends Activity {
     web.loadUrl(HOST + "/tools/upscale/index.html");
   }
 
-  /* ── 系统栏 ─────────────────────────────────────────── */
+  /* 系统栏 */
 
   private SharedPreferences prefs() {
     return getSharedPreferences(PREF, Context.MODE_PRIVATE);
@@ -267,10 +272,10 @@ public class MainActivity extends Activity {
     return night ? 0xFF14141B : 0xFFF3F4F6;
   }
 
-  /* Android 15 起（targetSdk 35+）强制沉浸式，setStatusBarColor 直接被忽略，
-     栏变透明、网页顶到图标底下 —— 这就是「状态栏变透明」的来源。
-     这里统一改成：自己开沉浸式，栏色由根布局背景补上，WebView 只占安全区。
-     Android 10 及以下仍走系统上色的老路，避免老机型出现空白条。 */
+  /* targetSdk 35 之后 Android 15 强制沉浸式，setStatusBarColor 直接失效：
+     栏透明了，网页顶到图标底下。所谓「状态栏变透明」就是这么来的。
+     这里的做法是自己开沉浸式，栏色拿根布局的背景补，WebView 只占安全区。
+     Android 10 及以下还走系统上色那套，免得老机型上面多出一条白带。 */
   private void applyBars(boolean night) {
     nightMode = night;
     barColor = barColorFor(night);
@@ -325,7 +330,7 @@ public class MainActivity extends Activity {
     root.requestApplyInsets();
   }
 
-  /* ── assets 读取 ─────────────────────────────────────── */
+  /* assets 读取 */
 
   private final class AssetHandler implements WebViewAssetLoader.PathHandler {
     @Override
@@ -439,7 +444,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* ── 保存图片 ───────────────────────────────────────── */
+  /* 保存图片 */
 
   /* 把页面的 blob 下载接管过来：点「保存图片」后读 blob → data URL → 交给原生写盘 */
   private void hookDownload(WebView view) {
@@ -517,7 +522,7 @@ public class MainActivity extends Activity {
       });
     }
 
-    /* ── 保存目录 ───────────────────────────────────────
+    /* 保存目录
        默认写系统「下载」；可以用 SAF 指定一个目录，权限持久化，
        重启后仍然有效。设置页的小字显示真实路径。 */
 
@@ -561,7 +566,7 @@ public class MainActivity extends Activity {
       prefs().edit().remove(K_DIR).apply();
     }
 
-    /* ── 通知栏进度 ─────────────────────────────────────
+    /* 通知栏进度
        返回值给页面判断：on / off / denied / unsupported。
        Android 13 起要先拿到 POST_NOTIFICATIONS，没给就弹系统授权框。 */
 
@@ -832,7 +837,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* ── 检查更新：网络 / 校验 / 安装 ───────────────────── */
+  /* 检查更新：网络 / 校验 / 安装 */
 
   private void emit(String type, JSONObject data) {
     JSONObject o = new JSONObject();
@@ -1038,7 +1043,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* ── 缓存统计与清理 ─────────────────────────────────── */
+  /* 缓存统计与清理 */
 
   private long measureCache() {
     long n = dirSize(getCacheDir());
@@ -1115,7 +1120,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* ── 崩溃日志 ─────────────────────────────────────── */
+  /* 崩溃日志 */
 
   private File crashFile() {
     return new File(getFilesDir(), "crash.log");
@@ -1167,7 +1172,7 @@ public class MainActivity extends Activity {
     return new String(bo.toByteArray(), "UTF-8");
   }
 
-  /* ── 导出日志 ───────────────────────────────────────
+  /* 导出日志
      应用信息 + 设备信息 + 设置 + 最近一次耗时 + 崩溃记录，
      写成 txt 存进「下载」，方便直接发出去。 */
   private String buildLog(String extra) {
@@ -1311,7 +1316,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* ── 选图回填 ───────────────────────────────────────── */
+  /* 选图回填 */
 
   @Override
   protected void onActivityResult(int req, int res, @Nullable Intent data) {

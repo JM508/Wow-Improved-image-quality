@@ -1,9 +1,11 @@
-/* 为安卓版准备资源：只放「画质提升」这一个工具（工作区根的 _appbundle）。
-   应用里没有站点头尾、壁纸、其它页面，assets 根对应应用内虚拟站点的根：
-     assets/tools/upscale/index.html  ← 独立页（appbundle.js 生成）
+/* 把工作区根的 _appbundle 拷进安卓 assets。只有「画质提升」这一个工具，
+   assets 根就是应用内那个虚拟站点的根：
+
+     assets/tools/upscale/index.html   独立页，appbundle.js 生成
      assets/tools.js
      assets/tools/upscale/{upscalejs.es.js, js/, models/}
-   用法：先在根目录跑 node appbundle.js，再跑 node sync-assets.js */
+
+   用法：先在根目录跑 node appbundle.js，再跑这个。 */
 const fs = require("fs");
 const path = require("path");
 

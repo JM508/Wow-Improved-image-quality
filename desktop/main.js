@@ -1,10 +1,11 @@
 /* Wow 画质提升 · 桌面版主进程
-   ────────────────────────────────────────────────────────────
-   为什么要起本地 HTTP 服务而不是直接 file:// 打开：
-   页面要在 Blob worker 里 import() 运行环境、要 fetch 模型与 wasm，
-   file:// 下这些都被 CORS 拦死；本地 127.0.0.1 起服务后，浏览器行为
-   与线上完全一致（唯一差别是不发 CSP 头，wasm 不再需要额外放行）。
-   服务只绑定回环地址，随机端口，进程退出即关。 */
+
+   起一个本地 HTTP 服务，而不是直接 file:// 打开页面，原因就一个：
+   页面要在 Blob worker 里 import() 运行环境，还要 fetch 模型和 wasm，
+   这些在 file:// 下全被 CORS 拦死。换成 127.0.0.1 之后浏览器行为和线上
+   一样，只差一个不发 CSP 头，wasm 反倒省了放行。
+
+   服务只绑回环地址，端口随机，进程退出就关。 */
 const { app, BrowserWindow, shell, Menu, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
@@ -44,7 +45,7 @@ function resolvePath(urlPath) {
   let rel = decodeURIComponent(urlPath.split("?")[0].split("#")[0]);
   if (rel.endsWith("/")) rel += "index.html";
   const full = path.join(ROOT, path.normalize(rel).replace(/^([/\\])+/, ""));
-  /* 防穿越：解析后必须仍在 ROOT 之下 */
+  /* 防穿越：解析完必须还没跑出 ROOT */
   if (!full.startsWith(ROOT)) return null;
   return full;
 }
@@ -90,7 +91,7 @@ function createWindow(port) {
     }
   });
 
-  /* 站内链接留在窗口里，站外链接交给系统浏览器 */
+  /* 站内链接留窗口里，站外的丢给系统浏览器 */
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url) && !url.startsWith(`http://127.0.0.1:${port}`)) {
       shell.openExternal(url);
@@ -99,7 +100,7 @@ function createWindow(port) {
     return { action: "allow" };
   });
 
-  /* 下载：保存到系统下载目录，完成后提示路径 */
+  /* 下载落到系统下载目录，完了告诉一声存在哪 */
   win.webContents.session.on("will-download", (event, item) => {
     item.once("done", (e, state) => {
       if (state === "completed") {
