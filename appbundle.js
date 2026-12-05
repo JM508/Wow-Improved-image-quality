@@ -1,0 +1,1039 @@
+/* 生成「画质提升」独立应用包（只含这一个工具，不含站点其它页面）
+   ────────────────────────────────────────────────────────────
+   桌面版与安卓版共用这个包：
+     _appbundle/
+       tools.js                      交互逻辑（与网站同一份，不改）
+       tools/upscale/index.html      工具页（本脚本生成：去掉站点头尾/壁纸/返回链接）
+       tools/upscale/upscalejs.es.js 库
+       tools/upscale/js/*            onnxruntime wasm
+       tools/upscale/models/...      两个 ONNX 模型
+   样式不另写一套：直接从 repo/static/site.css 里截 .tool-* 那一段（文件末尾），
+   再补上站点主题变量的浅/深色取值——所以网站改了工具样式，重跑本脚本即可。
+
+   用法：node appbundle.js
+*/
+const fs = require("fs");
+const path = require("path");
+
+const HERE = __dirname;
+const REPO = path.join(HERE, "repo");
+const PUBLIC = path.join(REPO, "public");
+const OUT = path.join(HERE, "_appbundle");
+
+function must(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+/* ── 1. 样式：截取 site.css 末尾的工具块 ───────────────── */
+function toolCss() {
+  const css = fs.readFileSync(path.join(REPO, "static", "site.css"), "utf8");
+  const marker = "/* ══ 工具页（/tools/upscale/）画质提升 ══";
+  const i = css.indexOf(marker);
+  must(i >= 0, "site.css 里找不到工具页样式块，选择器或注释被改过？");
+  return css.slice(i);
+}
+
+/* ── 2. 结构：从 shortcode 里取 .tool-root，去掉模板语法与站点元素 ── */
+function toolMarkup() {
+  const src = fs.readFileSync(path.join(REPO, "layouts", "_shortcodes", "tools.html"), "utf8");
+
+  const start = src.indexOf('<div class="tool-root" id="tool-upscale">');
+  must(start >= 0, "shortcode 里找不到 .tool-root");
+
+  const endMarker = '<script src="/tools.js';
+  const end = src.indexOf(endMarker);
+  must(end > start, "shortcode 里找不到 tools.js 的 script 标签");
+
+  let html = src.slice(start, end);
+  html = html.replace(/\{\{-?[\s\S]*?-?\}\}/g, "");       // Go 模板注释
+  html = html.replace(/\s+data-i18n="[^"]*"/g, "");       // 应用里只有中文，不需要 i18n 钩子
+  html = html.replace(/[ \t]+$/gm, "");
+
+  /* 站内导航与页脚在应用里没有意义 */
+  html = html.replace(/\s*<p class="tool-foot">[\s\S]*?<\/p>\s*/, "\n");
+
+  /* 说明文案重写：应用里模型随包内置，也不存在「浏览器」 */
+  const aboutRe = /<ul class="tool-list">[\s\S]*?<\/ul>/;
+  must(aboutRe.test(html), "shortcode 里找不到 tool-list 说明列表");
+  const about = `<ul class="tool-list">
+      <li>全部在手机本地算，图片不会上传到任何服务器，断网也能用。</li>
+      <li>运行环境与两个模型已随应用打包，打开即用，不需要下载。</li>
+      <li>长边很大的图会明显更慢，超出设备内存时可能失败。</li>
+      <li>一次只算一张；算完立即释放内存。单线程跑，图越大越久，界面上会显示已用与预计剩余时间。</li>
+      <li>Real-CUGAN 对线稿、插画、二次元立绘效果最好；实拍人像与风景用 Real-ESRGAN 更稳。</li>
+    </ul>`;
+
+  /* 说明整块从工具页拿掉，改放到设置里（关于 → 使用说明），主界面只留工具本身 */
+  html = html.replace(aboutRe, "");
+  const aboutSec = /\s*<section class="tool-about">[\s\S]*?<\/section>/;
+  must(aboutSec.test(html), "shortcode 里找不到 tool-about 说明区");
+  html = html.replace(aboutSec, "");
+
+  /* 标题副文案：不再是「不出浏览器」 */
+  html = html.replace(
+    /<p class="tool-hero-s">[\s\S]*?<\/p>/,
+    '<p class="tool-hero-s">2× / 4× 超分，图片不出手机</p>'
+  );
+
+  return { html, about };
+}
+
+/* ── 3. 应用设置层（桌面 / 安卓包专用） ─────────────────────
+   站点上的工具页跑在浏览器里，没有「清缓存」「应用主题」这类应用级设置，
+   所以这一层只进应用包：右上角齿轮 → 设置列表 → 深色模式二级页。
+   观感照手机系统设置页：浅灰底、白卡片、分组小标题、右侧箭头。
+   颜色全部复用站点主题变量，手动切换靠 html[data-theme]。 */
+
+const GEAR = `  <button type="button" class="st-gear" id="st-open" aria-label="设置" title="设置">
+    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" focusable="false">
+      <g fill="currentColor">
+        <circle cx="12" cy="12" r="8.6"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(45 12 12)"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(90 12 12)"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(135 12 12)"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(180 12 12)"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(225 12 12)"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(270 12 12)"/>
+        <rect x="10.65" y="1.4" width="2.7" height="4.2" rx="0.7" transform="rotate(315 12 12)"/>
+      </g>
+      <circle class="st-gear-hole" cx="12" cy="12" r="3.1"/>
+    </svg>
+  </button>
+`;
+
+const SETTINGS_CSS = `
+/* ══ 应用设置（只出现在桌面 / 安卓包里，站点不加载） ══
+   形状照手机系统设置：浅灰底 + 白卡片 + 灰色分组标题 + 右侧箭头，
+   行高 56、分割线从左侧 16px 起。 */
+.tool-root { position: relative; }
+.st-gear {
+  position: absolute; top: 8px; right: 8px;
+  display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; padding: 0; margin: 0;
+  color: var(--secondary, #8e8e93);
+  background: transparent; border: 0; border-radius: 12px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-gear:active { background: rgba(127, 127, 127, 0.14); }
+.st-gear svg { display: block; }
+/* 齿轮中间的孔用卡片底色挖出来：纯色卡片，跟着 --entry 一起换深浅 */
+.st-gear-hole { fill: var(--entry, #fff); }
+
+.st-layer {
+  position: fixed; inset: 0; z-index: 80;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  background: var(--page, #f3f4f6);
+  color: var(--text, #1a1c1f);
+}
+.st-layer[hidden] { display: none; }
+.st-page { width: 100%; max-width: 560px; margin: 0 auto; }
+.st-page[hidden] { display: none; }
+
+.st-bar {
+  position: sticky; top: 0; z-index: 3;
+  display: grid; grid-template-columns: 44px 1fr 44px; align-items: center;
+  height: calc(56px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 6px 0;
+  background: var(--page, #f3f4f6);
+}
+.st-title {
+  margin: 0; text-align: center;
+  font-size: 19px; font-weight: 700; letter-spacing: 0.02em;
+}
+.st-back {
+  display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; padding: 0;
+  color: var(--text, #1a1c1f);
+  background: transparent; border: 0; border-radius: 12px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-back svg { display: block; }
+.st-back:active { background: rgba(127, 127, 127, 0.14); }
+
+.st-body { padding: 2px 16px 0; }
+.st-group {
+  margin: 20px 4px 8px;
+  font-size: 13px; font-weight: 400;
+  color: var(--secondary, #8e8e93);
+}
+.st-card { overflow: hidden; background: var(--entry, #fff); border-radius: 10px; }
+.st-row {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 58px; padding: 12px 14px 12px 16px;
+  font: inherit; color: inherit; text-align: left;
+  background: transparent; border: 0; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-row + .st-row::before {
+  content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px;
+  background: var(--border, #e5e5e7);
+}
+.st-row:active { background: rgba(127, 127, 127, 0.1); }
+.st-row-static, .st-row-static:active { background: transparent; cursor: default; }
+/* .st-row 自己带 display:flex，会盖掉 [hidden] 的 display:none，这里补回来 */
+.st-row[hidden] { display: none; }
+.st-row-t {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px;
+  font-size: 16px; line-height: 1.4;
+}
+.st-row-s { font-size: 12.5px; line-height: 1.4; color: var(--secondary, #8e8e93); }
+/* 标题一行、小字另起一行（保存目录 / 通知栏进度 / 导出日志用） */
+.st-row-t.is-col { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.st-row-t.is-col .st-row-s { display: block; }
+.st-row-v { flex: 0 0 auto; font-size: 15px; color: var(--secondary, #8e8e93); }
+.st-chev { flex: 0 0 auto; width: 18px; height: 18px; opacity: 0.5; }
+
+/* 开关：51×31 的胶囊 + 27 的滑块，深色下底色也是同一套 */
+.st-sw {
+  position: relative; flex: 0 0 auto;
+  width: 51px; height: 31px; padding: 0; margin: 0;
+  background: rgba(120, 120, 128, 0.32);
+  border: 0; border-radius: 999px; cursor: pointer;
+  transition: background-color 0.22s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-sw.is-on { background: #0a84ff; }
+.st-sw[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.st-sw-k {
+  position: absolute; top: 2px; left: 2px;
+  width: 27px; height: 27px; border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 1px 1px rgba(0, 0, 0, 0.16);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.st-sw.is-on .st-sw-k { transform: translateX(20px); }
+
+.st-toast {
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+  z-index: 120; max-width: 78vw;
+  margin: 0; padding: 10px 18px;
+  font-size: 13px; line-height: 1.4; color: #fff;
+  background: rgba(30, 30, 34, 0.92); border-radius: 999px;
+  opacity: 0; pointer-events: none;
+  transform: translate(-50%, 10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.st-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+/* 说明页：从工具页搬过来的说明列表，放进卡片里 */
+.st-about-card { padding: 16px 18px 18px; }
+.st-about-card .tool-list { padding-left: 16px; font-size: 13.5px; line-height: 1.9; }
+.st-about-card .tool-list li + li { margin-top: 8px; }
+
+/* 发现新版本：居中弹窗，两个按钮平铺 */
+.st-modal {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(0, 0, 0, 0.42);
+}
+.st-modal[hidden] { display: none; }
+.st-dlg {
+  width: 100%; max-width: 320px;
+  padding: 22px 20px 16px;
+  background: var(--entry, #fff);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+  animation: st-pop 0.18s ease-out;
+}
+@keyframes st-pop {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+.st-dlg-h { margin: 0 0 8px; font-size: 17px; font-weight: 700; text-align: center; }
+.st-dlg-p {
+  margin: 0; font-size: 14px; line-height: 1.55;
+  color: var(--secondary, #8e8e93); text-align: center;
+}
+.st-dlg-n {
+  margin: 8px 0 18px; font-size: 12.5px; line-height: 1.6;
+  color: var(--secondary, #8e8e93); text-align: center;
+}
+.st-dlg-n:empty { display: none; }
+.st-dlg-btns { display: flex; gap: 10px; }
+.st-dlg-btn {
+  flex: 1 1 0; min-height: 44px; padding: 0 10px;
+  font: inherit; font-size: 15px; font-weight: 600;
+  color: var(--text, #1a1c1f);
+  background: var(--tertiary, #f2f3f5);
+  border: 0; border-radius: 10px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-dlg-btn:active { filter: brightness(0.94); }
+.st-dlg-primary { color: #fff; background: #0a84ff; }
+
+@media (max-width: 520px) {
+  .st-title { font-size: 18px; }
+  .st-body { padding: 0 12px; }
+}
+`;
+
+const SETTINGS_HTML = (aboutList) => `
+<div class="st-layer" id="st-layer" hidden>
+  <section class="st-page" id="st-main">
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-close" aria-label="关闭设置">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">设置</h2>
+    </header>
+    <div class="st-body">
+      <p class="st-group">外观</p>
+      <div class="st-card">
+        <button type="button" class="st-row" id="st-go-theme">
+          <span class="st-row-t">深色模式</span>
+          <span class="st-row-v" id="st-theme-val">跟随系统</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <p class="st-group">通用设置</p>
+      <div class="st-card">
+        <div class="st-row" id="st-notif">
+          <span class="st-row-t is-col">
+            <span>通知栏画质提升进度</span>
+            <span class="st-row-s" id="st-notif-s">未开启，画质提升通知将不可见</span>
+          </span>
+          <button type="button" class="st-sw" id="st-sw-notif" role="switch"
+                  aria-checked="false" aria-label="通知栏画质提升进度"><span class="st-sw-k"></span></button>
+        </div>
+        <button type="button" class="st-row" id="st-log">
+          <span class="st-row-t is-col">
+            <span>导出日志</span>
+            <span class="st-row-s">导出崩溃日志与应用信息，便于排查问题</span>
+          </span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <p class="st-group">存储</p>
+      <div class="st-card">
+        <button type="button" class="st-row" id="st-dir">
+          <span class="st-row-t is-col">
+            <span>保存目录</span>
+            <span class="st-row-s" id="st-dir-s">默认「下载」</span>
+          </span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <button type="button" class="st-row" id="st-dir-reset" hidden>
+          <span class="st-row-t">恢复默认保存目录</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <button type="button" class="st-row" id="st-clear">
+          <span class="st-row-t">清除缓存</span>
+          <span class="st-row-v" id="st-cache-val">—</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <p class="st-group">关于</p>
+      <div class="st-card">
+        <button type="button" class="st-row" id="st-go-about">
+          <span class="st-row-t">使用说明</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <button type="button" class="st-row" id="st-update">
+          <span class="st-row-t">检查更新</span>
+          <span class="st-row-v" id="st-update-val">—</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="st-page" id="st-theme" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-theme-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">深色模式</h2>
+    </header>
+    <div class="st-body">
+      <div class="st-card">
+        <div class="st-row st-row-static">
+          <span class="st-row-t">深色模式</span>
+          <button type="button" class="st-sw" id="st-sw-dark" role="switch"
+                  aria-checked="false" aria-label="深色模式"><span class="st-sw-k"></span></button>
+        </div>
+        <div class="st-row st-row-static">
+          <span class="st-row-t"><span>跟随系统设置</span><span class="st-row-s">根据系统设置切换深/浅模式</span></span>
+          <button type="button" class="st-sw is-on" id="st-sw-follow" role="switch"
+                  aria-checked="true" aria-label="跟随系统设置"><span class="st-sw-k"></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="st-page" id="st-about" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-about-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">说明</h2>
+    </header>
+    <div class="st-body">
+      <div class="st-card st-about-card">
+${aboutList}
+      </div>
+    </div>
+  </section>
+</div>
+<p class="st-toast" id="st-toast" role="status" aria-live="polite"></p>
+
+<div class="st-modal" id="st-dlg" hidden>
+  <div class="st-dlg" role="dialog" aria-modal="true" aria-labelledby="st-dlg-title">
+    <h3 class="st-dlg-h" id="st-dlg-title">发现新版本</h3>
+    <p class="st-dlg-p" id="st-dlg-p"></p>
+    <p class="st-dlg-n" id="st-dlg-n"></p>
+    <div class="st-dlg-btns">
+      <button type="button" class="st-dlg-btn" id="st-dlg-later">稍后安装</button>
+      <button type="button" class="st-dlg-btn st-dlg-primary" id="st-dlg-now">立刻安装</button>
+    </div>
+  </div>
+</div>
+`;
+
+const SETTINGS_JS = `
+(function () {
+  "use strict";
+  var KEY = "wow.upscale.theme";
+  var root = document.documentElement;
+  var mq = window.matchMedia("(prefers-color-scheme: dark)");
+  var state = { follow: true, dark: false };
+
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (raw) {
+      var o = JSON.parse(raw);
+      if (o) { state.follow = o.follow !== false; state.dark = !!o.dark; }
+    }
+  } catch (e) {}
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+  /* 系统的深浅：安卓版问原生（Configuration.uiMode），网页 / 桌面才用媒体查询。
+     WebView 的 prefers-color-scheme 会被 App 主题带偏（系统是浅色也可能报 dark），
+     上一版「一开跟随系统就变深色」就是这么来的，所以原生优先。 */
+  function sysDark() {
+    var n = native("isSystemDark");
+    return typeof n === "boolean" ? n : mq.matches;
+  }
+  function nowDark() { return state.follow ? sysDark() : state.dark; }
+  /* 原生能力：安卓版有 WowNative，桌面 / 网页版没有，一律降级。
+     注意别给无参方法塞实参：Android 的 JS 桥接按方法签名反射调用，
+     参数个数对不上会抛异常（被这里吞掉，但调用就白费了）。 */
+  function native(fn, arg) {
+    if (!window.WowNative || typeof window.WowNative[fn] !== "function") return null;
+    try {
+      return arguments.length > 1 ? window.WowNative[fn](arg) : window.WowNative[fn]();
+    } catch (e) { return null; }
+  }
+  function syncBars() { native("setNight", nowDark()); }
+
+  function setSw(el, on) {
+    if (!el) return;
+    el.classList.toggle("is-on", !!on);
+    el.setAttribute("aria-checked", on ? "true" : "false");
+  }
+  function render() {
+    var d = nowDark();
+    setSw(document.getElementById("st-sw-follow"), state.follow);
+    var sd = document.getElementById("st-sw-dark");
+    setSw(sd, d);
+    if (sd) {
+      sd.setAttribute("aria-disabled", state.follow ? "true" : "false");
+      sd.title = state.follow ? "跟随系统时由系统决定" : "";
+    }
+    var val = document.getElementById("st-theme-val");
+    if (val) {
+      val.textContent = state.follow ? "跟随系统" : (state.dark ? "已开启" : "已关闭");
+    }
+  }
+  function apply() {
+    /* 深浅一律写成明确的 data-theme，不再让媒体查询决定配色：
+       跟随系统时用原生给的答案，手动时用选定的值。 */
+    root.setAttribute("data-theme", nowDark() ? "dark" : "light");
+    syncBars();
+    render();
+  }
+  /* 系统深色切换：跟随模式换肤，手动模式只重算状态栏 */
+  function onSysChange() {
+    if (state.follow) { apply(); return; }
+    syncBars();
+    render();
+  }
+  if (mq.addEventListener) mq.addEventListener("change", onSysChange);
+  else if (mq.addListener) mq.addListener(onSysChange);
+
+  /* 安卓 Activity 在 uiMode 变化时会调这个：跟随模式要整页换肤，
+     手动模式只需把状态栏再对齐一次 */
+  window.__wowSyncNight = onSysChange;
+
+  /* ── 层级：设置列表 / 深色模式，各占一层历史，返回键逐层退 ── */
+  var layer = document.getElementById("st-layer");
+  var pageMain = document.getElementById("st-main");
+  var pageTheme = document.getElementById("st-theme");
+  var pageAbout = document.getElementById("st-about");
+  var steps = [];
+
+  function showPage(name) {
+    pageMain.hidden = name !== "main";
+    pageTheme.hidden = name !== "theme";
+    pageAbout.hidden = name !== "about";
+    layer.scrollTop = 0;
+    render();
+  }
+  function openLayer() {
+    if (!layer.hidden) return;
+    layer.hidden = false;
+    document.body.style.overflow = "hidden";
+    steps = ["main"];
+    showPage("main");
+    try { history.pushState({ wowSettings: "main" }, ""); } catch (e) {}
+    refreshCache();
+    if (typeof refreshDir === "function") refreshDir();
+  }
+  function closeLayer(fromHistory) {
+    if (layer.hidden) return;
+    if (fromHistory) {
+      layer.hidden = true;
+      document.body.style.overflow = "";
+      steps = [];
+      return;
+    }
+    try { history.back(); } catch (e) { closeLayer(true); }
+  }
+
+  window.addEventListener("popstate", function () {
+    if (skipPop > 0) { skipPop--; return; }
+    /* 弹窗开着时，返回键先关弹窗 */
+    if (dlg && !dlg.hidden) { dlgPushed = false; hideDlg(false); return; }
+    if (layer.hidden || !steps.length) return;
+    steps.pop();
+    var top = steps[steps.length - 1];
+    if (top) showPage(top);
+    else closeLayer(true);
+  });
+
+  document.getElementById("st-open").addEventListener("click", openLayer);
+  document.getElementById("st-close").addEventListener("click", function () { closeLayer(false); });
+
+  /* 二级页压一层历史，返回键 / 返回箭头都靠 history.back() 逐层退 */
+  function push(name) {
+    if (steps[steps.length - 1] === name) return;
+    steps.push(name);
+    showPage(name);
+    try { history.pushState({ wowSettings: name }, ""); } catch (e) {}
+  }
+  document.getElementById("st-theme-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
+  document.getElementById("st-about-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
+  document.getElementById("st-go-theme").addEventListener("click", function () {
+    push("theme");
+  });
+  document.getElementById("st-go-about").addEventListener("click", function () {
+    push("about");
+  });
+
+  document.getElementById("st-sw-follow").addEventListener("click", function () {
+    state.follow = !state.follow;
+    /* 刚关掉跟随时，把当前看到的亮度固化成手动值，避免界面闪一下 */
+    if (!state.follow) state.dark = sysDark();
+    save(); apply();
+  });
+  document.getElementById("st-sw-dark").addEventListener("click", function () {
+    if (state.follow) return;
+    state.dark = !state.dark;
+    save(); apply();
+  });
+
+  /* ── 缓存 ── */
+  var cacheVal = document.getElementById("st-cache-val");
+  var clearing = false;
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return "0 KB";
+    var kb = n / 1024;
+    if (kb < 1024) return kb.toFixed(0) + " KB";
+    return (kb / 1024).toFixed(1) + " MB";
+  }
+  function refreshCache() {
+    if (!cacheVal) return;
+    var n = native("cacheSize");
+    if (n !== null && n !== undefined) {
+      cacheVal.textContent = fmtBytes(n);
+      return;
+    }
+    if (navigator.storage && navigator.storage.estimate) {
+      navigator.storage.estimate().then(function (r) {
+        cacheVal.textContent = fmtBytes(r && r.usage);
+      }).catch(function () { cacheVal.textContent = "—"; });
+    } else {
+      cacheVal.textContent = "—";
+    }
+  }
+
+  var toastEl = document.getElementById("st-toast");
+  var toastTimer = 0;
+  function toast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add("is-on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove("is-on"); }, 1800);
+  }
+
+  document.getElementById("st-clear").addEventListener("click", function () {
+    if (clearing) return;
+    clearing = true;
+    if (cacheVal) cacheVal.textContent = "清理中";
+    var done = function (freed) {
+      clearing = false;
+      refreshCache();
+      toast(freed > 0 ? "已清理 " + fmtBytes(freed) : "没有需要清理的缓存");
+    };
+    var freed = native("clearCache");
+    if (freed !== null && freed !== undefined) {
+      setTimeout(function () { done(Number(freed) || 0); }, 80);
+      return;
+    }
+    /* 网页 / 桌面：只动 CacheStorage，设置项和页面历史都保留 */
+    if (window.caches && caches.keys) {
+      caches.keys().then(function (ks) {
+        return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+      }).catch(function () {}).then(function () { done(0); });
+    } else {
+      done(0);
+    }
+  });
+
+  /* ── 通知栏画质提升进度 ───────────────────────────────
+     开关状态存在本机；真正能不能发通知由原生判断（Android 13 起要权限）。
+     关掉时按钮下面直接写明「增强通知将不可见」，不留悬念。 */
+  var NKEY = "wow.upscale.notify";
+  var notifOn = false;
+  try { notifOn = localStorage.getItem(NKEY) === "1"; } catch (e) {}
+  var nativeNotif = native("getNotify");
+  if (typeof nativeNotif === "boolean") notifOn = nativeNotif;
+  var notifRow = document.getElementById("st-notif");
+  var notifSw = document.getElementById("st-sw-notif");
+  var notifS = document.getElementById("st-notif-s");
+
+  /* 系统授权框回来、或权限被系统收回时，原生会通知这里重读一次 */
+  window.__wowNotifChanged = function () {
+    var n = native("getNotify");
+    if (typeof n === "boolean") {
+      notifOn = n;
+      try { localStorage.setItem(NKEY, notifOn ? "1" : "0"); } catch (e) {}
+      renderNotif();
+    }
+  };
+
+  function renderNotif() {
+    setSw(notifSw, notifOn);
+    if (notifS) {
+      notifS.textContent = notifOn
+        ? "画质提升时在通知栏显示进度"
+        : "未开启，画质提升通知将不可见";
+    }
+  }
+  function askNotif(on) {
+    /* 原生返回 on / off / denied / unsupported；没有原生接口就是桌面版 */
+    var r = native("setNotify", on);
+    if (r === null) return "unsupported";
+    return String(r);
+  }
+  if (notifRow) {
+    notifRow.addEventListener("click", function () {
+      var want = !notifOn;
+      var r = askNotif(want);
+      if (r === "unsupported") { toast("桌面版没有通知栏"); return; }
+      if (r === "denied") {
+        notifOn = false;
+        try { localStorage.setItem(NKEY, "0"); } catch (e) {}
+        renderNotif();
+        toast("没有通知权限，请在系统设置里允许通知");
+        return;
+      }
+      notifOn = want;
+      try { localStorage.setItem(NKEY, want ? "1" : "0"); } catch (e) {}
+      renderNotif();
+      if (want) toast("已开启，增强时会显示进度");
+    });
+  }
+  renderNotif();
+
+  /* ── 保存目录 ───────────────────────────────────────
+     点一下走系统目录选择器；改过之后卡片里多出「恢复默认保存目录」。 */
+  var dirRow = document.getElementById("st-dir");
+  var dirS = document.getElementById("st-dir-s");
+  var dirReset = document.getElementById("st-dir-reset");
+
+  window.__wowDirChanged = function () { refreshDir(); };
+
+  function refreshDir() {
+    var raw = native("getSaveDir");
+    var d = null;
+    try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
+    var custom = !!(d && d.custom);
+    if (dirS) dirS.textContent = custom && d.label ? d.label : "默认「下载」";
+    if (dirReset) dirReset.hidden = !custom;
+  }
+  if (dirRow) {
+    dirRow.addEventListener("click", function () {
+      var r = native("pickSaveDir");
+      if (r === null) { toast("桌面版请用系统保存对话框选目录"); return; }
+      if (String(r) !== "opened") toast(String(r || "打不开目录选择器"));
+    });
+  }
+  if (dirReset) {
+    dirReset.addEventListener("click", function () {
+      native("resetSaveDir");
+      refreshDir();
+      toast("已恢复默认保存目录");
+    });
+  }
+  refreshDir();
+
+  /* ── 导出日志 ───────────────────────────────────────
+     原生把崩溃日志、系统信息、设置项和最近一次耗时写成一个 txt，
+     存到「下载」里，方便直接发给开发者。 */
+  var logRow = document.getElementById("st-log");
+  if (logRow) {
+    logRow.addEventListener("click", function () {
+      var extra = "";
+      try { extra = window.__wowPerf ? window.__wowPerf() : ""; } catch (e) {}
+      var r = native("exportLog", extra);
+      if (r === null) { toast("桌面版不支持导出日志"); return; }
+      toast("正在导出日志…");
+    });
+  }
+
+  /* ── 检查更新 ───────────────────────────────────────
+     安卓版：拉站点 /dl/upscale.json 比 versionCode，有新版就直接下载，
+     下完弹系统安装器；桌面版没有这套原生通道，只提示去下完整包。 */
+  var upRow = document.getElementById("st-update");
+  var upVal = document.getElementById("st-update-val");
+  var appVer = "";
+  try {
+    var infoRaw = window.WowNative && WowNative.appInfo ? WowNative.appInfo() : null;
+    if (infoRaw) appVer = (JSON.parse(infoRaw) || {}).versionName || "";
+  } catch (e) {}
+  if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+
+  var updating = false;
+  var installVer = "";
+  var canUpdate = !!(window.WowNative && typeof window.WowNative.checkUpdate === "function");
+  /* 打开应用后的自动检查：成功失败都不弹 toast，只在查到新版时弹窗 */
+  var autoChecking = false;
+  var pending = null;
+
+  var dlg = document.getElementById("st-dlg");
+  var dlgPushed = false;
+  var skipPop = 0;
+
+  function showDlg(d) {
+    if (!dlg) return;
+    var h = document.getElementById("st-dlg-title");
+    var p = document.getElementById("st-dlg-p");
+    var n = document.getElementById("st-dlg-n");
+    if (h) h.textContent = "发现新版本 v" + (d.versionName || "");
+    if (p) p.textContent = "当前 v" + (d.currentName || appVer) + "，下载完自动打开安装器";
+    if (n) n.textContent = d.notes || "";
+    /* 弹窗占一层历史，安卓返回键先关弹窗而不是退出页面 */
+    if (!dlgPushed) {
+      try { history.pushState({ wowDialog: 1 }, ""); dlgPushed = true; } catch (e) {}
+    }
+    dlg.hidden = false;
+  }
+  function hideDlg(consume) {
+    if (!dlg) return;
+    dlg.hidden = true;
+    if (consume && dlgPushed) {
+      dlgPushed = false;
+      skipPop++;
+      try { history.back(); } catch (e) { skipPop--; }
+    }
+  }
+
+  window.__wowUpdate = function (ev) {
+    if (!ev || !ev.type) return;
+    var d = ev.data || {};
+    if (ev.type === "check") {
+      var auto = autoChecking;
+      autoChecking = false;
+      updating = false;
+      if (!d.hasUpdate) {
+        if (upVal) upVal.textContent = "已是最新 v" + (d.currentName || appVer);
+        if (!auto) toast("已是最新版本 v" + (d.currentName || appVer));
+        /* 已经是新版了，之前下载的安装包（或被中断的残包）留着只是占空间，
+           这里让原生把 cache/update 清掉；装完新版后的第一次启动就走这条路。 */
+        native("cleanUpdate");
+        return;
+      }
+      if (upVal) upVal.textContent = "发现 v" + d.versionName;
+      pending = d;
+      /* 自动检查与手动点检查都走同一个弹窗：稍后装 / 立刻装二选一 */
+      showDlg(d);
+      return;
+    }
+    if (ev.type === "progress") {
+      var pct = d.total > 0 ? Math.min(99, Math.round(d.got * 100 / d.total)) : 0;
+      if (upVal) upVal.textContent = pct + "%";
+      return;
+    }
+    if (ev.type === "downloaded") {
+      if (upVal) upVal.textContent = "正在安装 v" + (d.versionName || installVer) + "…";
+      /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位 */
+      setTimeout(function () {
+        updating = false;
+        if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      }, 8000);
+      return;
+    }
+    if (ev.type === "error") {
+      var quiet = autoChecking;
+      autoChecking = false;
+      updating = false;
+      if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      /* 自动检查失败不弹提示（多半只是没网），手动点才提示；
+         检查阶段的报错一律指向网络，native 的原始信息不必外露 */
+      if (!quiet) {
+        if (d.where === "check") toast("检查失败，请检查网络连接");
+        else if (d.where === "install") toast("安装失败：" + (d.message || "请稍后再试"));
+        else toast("下载失败：" + (d.message || "请检查网络连接"));
+      }
+    }
+  };
+
+  /* 弹窗按钮：稍后装只收起，立刻装才开始下载；点遮罩也算稍后 */
+  var laterBtn = document.getElementById("st-dlg-later");
+  var nowBtn = document.getElementById("st-dlg-now");
+  if (dlg) {
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg) laterBtn && laterBtn.click();
+    });
+  }
+  if (laterBtn) {
+    laterBtn.addEventListener("click", function () {
+      hideDlg(true);
+      pending = null;
+      if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+    });
+  }
+  if (nowBtn) {
+    nowBtn.addEventListener("click", function () {
+      var d = pending;
+      hideDlg(true);
+      if (!d || updating) return;
+      pending = null;
+      updating = true;
+      installVer = d.versionName || "";
+      if (upVal) upVal.textContent = "0%";
+      try {
+        /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装 */
+        window.WowNative.downloadUpdate(d.url || "", d.sha256 || "", d.size || 0, d.versionCode || 0);
+      } catch (e) {
+        updating = false;
+        if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+        toast("下载失败：无法调用下载");
+      }
+    });
+  }
+
+  if (upRow) {
+    upRow.addEventListener("click", function () {
+      if (updating) { toast("正在更新，请稍候"); return; }
+      if (!canUpdate) { toast("桌面版请重新下载完整安装包"); return; }
+      if (navigator.onLine === false) { toast("检查失败，请检查网络连接"); return; }
+      autoChecking = false;
+      updating = true;
+      if (upVal) upVal.textContent = "检查中…";
+      try {
+        window.WowNative.checkUpdate();
+      } catch (e) {
+        updating = false;
+        if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+        toast("检查失败，请检查网络连接");
+      }
+    });
+  }
+
+  apply();
+  refreshCache();
+
+  /* 打开应用自动查一次（静默）；查到新版才弹「稍后安装 / 立刻安装」 */
+  if (canUpdate) {
+    autoChecking = true;
+    setTimeout(function () {
+      try {
+        window.WowNative.checkUpdate();
+      } catch (e) {
+        autoChecking = false;
+      }
+    }, 700);
+  }
+})();
+`;
+
+/* ── 4. 组装页面 ───────────────────────────────────────── */
+function page() {
+  const css = toolCss();
+  const bundle = toolMarkup();
+  const body = bundle.html;
+  /* 设置入口钉在卡片右上角 */
+  const markup = body.replace(
+    '<div class="tool-root" id="tool-upscale">',
+    '<div class="tool-root" id="tool-upscale">\n' + GEAR
+  );
+  must(markup !== body, "工具容器标记变了，设置齿轮插不进去");
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>画质提升</title>
+<style>
+/* 站点主题变量（只保留工具页用到的几个） */
+:root {
+  --page: #f3f4f6;
+  --text: #1a1c1f;
+  --entry: #ffffff;
+  --border: #e3e5e9;
+  --secondary: #6b7280;
+  --tertiary: #f2f3f5;
+  --primary: #4f8cff;
+  color-scheme: light dark;
+}
+/* 深浅色两套值：跟随时用 no-preference 的媒体查询，手动切换用 data-theme。
+   两条深色规则的条件互斥（一条要求「没有 data-theme」，一条要求 =dark），
+   不会互相打架，也不需要在深色块里堆 !important。 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --page: #0f1116;
+    --text: #e9ecf1;
+    --entry: #191c22;
+    --border: #2c3139;
+    --secondary: #98a2b3;
+    --tertiary: #23272f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0f1116;
+  --text: #e9ecf1;
+  --entry: #191c22;
+  --border: #2c3139;
+  --secondary: #98a2b3;
+  --tertiary: #23272f;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--page);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "PingFang SC", "MiSans", "Noto Sans SC",
+    "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+/* 安全区：刘海与手势条 */
+#app {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 100vh;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px
+           calc(env(safe-area-inset-bottom, 0px) + 18px);
+}
+.tool-root { width: 100%; }
+
+${css}
+${SETTINGS_CSS}
+</style>
+</head>
+<body>
+<div id="app">
+${markup}
+</div>
+${SETTINGS_HTML(bundle.about)}
+<script src="/tools.js" defer></script>
+<script>${SETTINGS_JS}</script>
+</body>
+</html>
+`;
+}
+
+/* ── 4. 落盘 ───────────────────────────────────────────── */
+function copyDir(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const a = path.join(from, e.name);
+    const b = path.join(to, e.name);
+    if (e.isDirectory()) copyDir(a, b);
+    else fs.copyFileSync(a, b);
+  }
+}
+
+function main() {
+  must(fs.existsSync(path.join(PUBLIC, "tools", "upscale", "upscalejs.es.js")),
+    "repo/public 里没有工具页产物，先在 repo 里跑 hugo");
+
+  /* 不整目录删了重建：本机 safe-delete 护栏删 19MB 目录会中止（大目录走回收站超时），
+     改成原地覆盖写。真要删模型时手动把旧 onnx 清掉即可。 */
+  const up = path.join(OUT, "tools", "upscale");
+  fs.mkdirSync(up, { recursive: true });
+  fs.writeFileSync(path.join(up, "index.html"), page(), "utf8");
+
+  fs.copyFileSync(path.join(PUBLIC, "tools.js"), path.join(OUT, "tools.js"));
+  fs.copyFileSync(path.join(PUBLIC, "tools", "upscale", "upscalejs.es.js"),
+    path.join(up, "upscalejs.es.js"));
+  copyDir(path.join(PUBLIC, "tools", "upscale", "js"), path.join(up, "js"));
+  copyDir(path.join(PUBLIC, "tools", "upscale", "models"), path.join(up, "models"));
+
+  let bytes = 0;
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else bytes += fs.statSync(p).size;
+    }
+  })(OUT);
+  console.log("应用包已生成：" + (bytes / 1048576).toFixed(1) + " MB → " + OUT);
+}
+
+main();

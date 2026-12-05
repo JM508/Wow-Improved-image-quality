@@ -1,0 +1,15 @@
+{
+  "name": "wow-upscale-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Wow 画质提升 · 桌面版（本地离线跑 Real-CUGAN / Real-ESRGAN）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-packager . \"Wow 画质提升\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --app-version=1.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-packager": "^17.1.2"
+  }
+}

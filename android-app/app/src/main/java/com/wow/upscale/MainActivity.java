@@ -1,0 +1,1413 @@
+package com.wow.upscale;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.util.Base64;
+import android.util.DisplayMetrics;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewAssetLoader;
+import androidx.webkit.WebViewClientCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.ConnectException;
+import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.net.UnknownHostException;
+import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/* Wow 画质提升 · 安卓版
+   ────────────────────────────────────────────────────────────
+   应用里只有「画质提升」这一页：assets 里就 tools/upscale/index.html、
+   tools.js、wasm 运行时和两个 ONNX 模型（约 19MB），没有站点头尾、壁纸、
+   其它页面，也没有任何站内跳转，打开即用、断网可用。
+   页面映射到 https://appassets.androidplatform.net/（WebViewAssetLoader）。
+   为什么不用 file://：那不是安全上下文，fetch 模型、Blob worker、
+   WebAssembly.instantiateStreaming 全会被拦；映射到 https 后行为与线上一致。
+
+   资源处理没用官方 AssetsPathHandler，因为它是裸 AssetManager.open(path)：
+   1. 以 / 结尾的路径（本站大量目录式链接，入口就是 /tools/upscale/）
+      会因打开目录抛 IOException 而返回 null，WebView 转而真去解析
+      appassets.androidplatform.net，国内 DNS 劫持把它指到广告页 →
+      net::ERR_INVALID_RESPONSE，页面打不开。这里补 index.html。
+   2. 它按扩展名猜 MIME，.mjs / .wasm / .webmanifest 猜不准，
+      ES module 与流式 wasm 编译会失败。这里显式给全。
+   3. 顺手把 /sw.js 挡成 404：内容随 APK 更新，Service Worker 只会
+      把上一版页面缓存住，装新版后反而看到旧界面。
+
+   保存图片：页面给的是 blob: 链接，WebView 自己不会下载，所以由注入脚本
+   转成 data URL 交给 Java 写进系统「下载」目录。 */
+public class MainActivity extends Activity {
+
+  private static final String HOST = "https://appassets.androidplatform.net";
+  private static final int REQ_PICK = 1001;
+  private static final int REQ_DIR = 1002;
+  private static final int REQ_NOTIF = 1003;
+
+  /* 设置项的落盘位置：保存目录的 tree URI、通知开关 */
+  private static final String PREF = "wow_settings";
+  private static final String K_DIR = "save_dir";
+  private static final String K_NOTIF = "notify_progress";
+  private static final String CH_PROGRESS = "upscale_progress";
+  private static final int NID_PROGRESS = 7101;
+
+  /* 检查更新的清单与 APK 都在站点 /dl/ 下，主站和镜像各有一份。
+     主站 wow-d9s.pages.dev 走境外 CF，国内实测 10MB 安装包 20 秒还在 1%；
+     镜像域走国内节点，实测 3.3MB/s，所以清单默认从镜像拉，主站兜底。
+     镜像 2026-11-15 起有分享码门禁，连静态资源都要带 sharecode。
+     网络只在这一处用到，断网时一切照旧，点检查更新只会提示检查失败。 */
+  private static final String SHARE_CODE = "K5FOLVJHQR";
+  private static final String MIRROR_BASE = "https://wow-blog.app.workbuddy.host";
+  private static final String MAIN_BASE = "https://wow-d9s.pages.dev";
+  private static final String UPDATE_MANIFEST = MIRROR_BASE + "/dl/upscale.json?sharecode=" + SHARE_CODE;
+  private static final String UPDATE_MANIFEST_ALT = MAIN_BASE + "/dl/upscale.json";
+  /* 清单：DNS/握手在移动网络下会抖动，给 20 秒；下载：放宽到 60 秒，避免慢速时读超时打断 */
+  private static final int NET_TIMEOUT_MS = 20000;
+  private static final int DOWNLOAD_TIMEOUT_MS = 60000;
+
+  /* 系统要求「允许安装未知应用」时，先记住这个包，回到前台再装 */
+  private File pendingInstall;
+
+  private WebView web;
+  private WebViewAssetLoader loader;
+  /* 页面画在自己的底色上，系统栏那一条由这层背景补色，WebView 只占安全区：
+     Android 15+ 强制沉浸式，setStatusBarColor 会被系统忽略、页面会顶到状态栏底下，
+     滚动时内容从图标后面穿过去，看起来就是「状态栏透明」。 */
+  private FrameLayout root;
+  private int barColor;
+  private boolean nightMode;
+  /* 页面的 <input type="file"> 要经这里回填：WebView 自己不会弹系统选择器，
+     不实现 onShowFileChooser 的话点「选择图片」完全没反应。 */
+  private ValueCallback<Uri[]> filePathCallback;
+
+  @SuppressLint("SetJavaScriptEnabled")
+  @Override
+  protected void onCreate(@Nullable Bundle state) {
+    super.onCreate(state);
+
+    /* 崩溃日志只落到本机 filesDir，导不导出看设置项 */
+    installCrashHandler();
+
+    /* 仅当启动时显式带 --ez wowdebug true 才开调试，正常打开不留调试通道 */
+    if (getIntent().getBooleanExtra("wowdebug", false)) {
+      WebView.setWebContentsDebuggingEnabled(true);
+    }
+
+    loader = new WebViewAssetLoader.Builder()
+        .addPathHandler("/", new AssetHandler())
+        .build();
+
+    /* 页面跟随系统深/浅色切换，状态栏与 WebView 底色必须同步，
+       否则深色页面顶上会压一条白条、重绘时还会闪白 */
+    nightMode = (getResources().getConfiguration().uiMode
+        & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    barColor = barColorFor(nightMode);
+
+    web = new WebView(this);
+    web.setBackgroundColor(barColor);
+    web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setAllowFileAccess(false);
+    /* 选中的图片是 content:// 形式，必须允许，否则 WebView 读不到所选的图 */
+    s.setAllowContentAccess(true);
+    s.setMediaPlaybackRequiresUserGesture(true);
+    s.setCacheMode(WebSettings.LOAD_DEFAULT);
+    s.setUseWideViewPort(true);
+    s.setLoadWithOverviewMode(false);
+    /* 页面深浅完全由页面的 CSS 决定，关掉 WebView 自带的「算法暗化」：
+       开着时它会把浅色页面按算法反色，还会让 prefers-color-scheme 跟着
+       App 主题报 dark，出现「系统没开深色、页面却变深色」。 */
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+      WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, false);
+    }
+
+    web.setWebViewClient(new WebViewClientCompat() {
+      @Override
+      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+        return loader.shouldInterceptRequest(req.getUrl());
+      }
+
+      @Override
+      public void onPageFinished(WebView view, String url) {
+        hookDownload(view);
+      }
+
+      @Override
+      public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        logCrash("WebView 渲染进程退出",
+            "didCrash=" + (detail == null ? "?" : detail.didCrash())
+                + " exitStatus=" + (detail == null ? "?" : detail.rendererPriorityAtExit()));
+        return false;
+      }
+    });
+
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override
+      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb,
+                                       FileChooserParams params) {
+        if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+        filePathCallback = cb;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+          startActivityForResult(Intent.createChooser(i, "选择图片"), REQ_PICK);
+          return true;
+        } catch (Exception e) {
+          filePathCallback = null;
+          Toast.makeText(MainActivity.this, "打不开相册：" + e.getMessage(), Toast.LENGTH_LONG).show();
+          return false;
+        }
+      }
+    });
+
+    web.addJavascriptInterface(new Bridge(), "WowNative");
+
+    /* 根布局只做两件事：铺底色、按系统栏内边距让出安全区 */
+    root = new FrameLayout(this);
+    root.setBackgroundColor(barColor);
+    root.addView(web, new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    setContentView(root);
+    applyBars(nightMode);
+    installInsets();
+    /* 明确落到 index.html，而不是目录 /tools/upscale/ */
+    web.loadUrl(HOST + "/tools/upscale/index.html");
+  }
+
+  /* ── 系统栏 ─────────────────────────────────────────── */
+
+  private SharedPreferences prefs() {
+    return getSharedPreferences(PREF, Context.MODE_PRIVATE);
+  }
+
+  /* 把 tree URI 翻译成人能看懂的路径：primary:DCIM/图 → /storage/emulated/0/DCIM/图 */
+  private String treeLabel(Uri tree) {
+    try {
+      String id = DocumentsContract.getTreeDocumentId(tree);
+      int c = id.indexOf(':');
+      String vol = c >= 0 ? id.substring(0, c) : id;
+      String rel = c >= 0 ? id.substring(c + 1) : "";
+      String base = "primary".equalsIgnoreCase(vol)
+          ? Environment.getExternalStorageDirectory().getAbsolutePath()
+          : "/storage/" + vol;
+      return rel.isEmpty() ? base : base + "/" + rel;
+    } catch (Exception e) {
+      return tree == null ? "默认「下载」" : tree.toString();
+    }
+  }
+
+  private static int barColorFor(boolean night) {
+    return night ? 0xFF14141B : 0xFFF3F4F6;
+  }
+
+  /* Android 15 起（targetSdk 35+）强制沉浸式，setStatusBarColor 直接被忽略，
+     栏变透明、网页顶到图标底下 —— 这就是「状态栏变透明」的来源。
+     这里统一改成：自己开沉浸式，栏色由根布局背景补上，WebView 只占安全区。
+     Android 10 及以下仍走系统上色的老路，避免老机型出现空白条。 */
+  private void applyBars(boolean night) {
+    nightMode = night;
+    barColor = barColorFor(night);
+    if (root != null) root.setBackgroundColor(barColor);
+    if (web != null) web.setBackgroundColor(barColor);
+
+    Window w = getWindow();
+    View decor = w.getDecorView();
+
+    if (Build.VERSION.SDK_INT >= 30) {
+      w.setDecorFitsSystemWindows(false);
+      w.setStatusBarColor(Color.TRANSPARENT);
+      w.setNavigationBarColor(Color.TRANSPARENT);
+      /* 图标明暗跟着页面走：浅色页面用深色图标，否则状态栏图标看不见 */
+      if (w.getInsetsController() != null) {
+        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        w.getInsetsController().setSystemBarsAppearance(night ? 0 : mask, mask);
+      }
+    } else {
+      w.setStatusBarColor(barColor);
+      w.setNavigationBarColor(barColor);
+      decor.setSystemUiVisibility(night ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+    }
+    if (root != null) root.requestApplyInsets();
+  }
+
+  /* 把系统栏高度变成根布局的 padding，网页就不会被状态栏压住 */
+  private void installInsets() {
+    if (root == null) return;
+    root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+      @Override
+      public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
+        int t, b, l, r;
+        if (Build.VERSION.SDK_INT >= 30) {
+          Insets i = ins.getInsets(WindowInsets.Type.systemBars()
+              | WindowInsets.Type.displayCutout());
+          t = i.top; b = i.bottom; l = i.left; r = i.right;
+        } else {
+          t = ins.getSystemWindowInsetTop();
+          b = ins.getSystemWindowInsetBottom();
+          l = ins.getSystemWindowInsetLeft();
+          r = ins.getSystemWindowInsetRight();
+        }
+        if (v.getPaddingTop() != t || v.getPaddingBottom() != b
+            || v.getPaddingLeft() != l || v.getPaddingRight() != r) {
+          v.setPadding(l, t, r, b);
+        }
+        return ins;
+      }
+    });
+    root.requestApplyInsets();
+  }
+
+  /* ── assets 读取 ─────────────────────────────────────── */
+
+  private final class AssetHandler implements WebViewAssetLoader.PathHandler {
+    @Override
+    public WebResourceResponse handle(String path) {
+      String p = normalize(path);
+      if (p.isEmpty() || p.endsWith("/")) p = p + "index.html";
+
+      /* 不让 Service Worker 接管：资源随包走，缓存只会带来「装了新版还是旧页面」 */
+      if (p.equals("sw.js")) return plain(404, "Not Found");
+
+      try {
+        return serve(p, 200, "OK");
+      } catch (IOException e) {
+        /* 应用里没有站内跳转，正常情况不会缺文件；真缺了也别回落到网络 */
+        return plain(404, "Not Found");
+      }
+    }
+  }
+
+  private static String normalize(String path) {
+    String p = path == null ? "" : path.replaceAll("[/\\\\]{1,}", "/").trim();
+    while (p.startsWith("/")) p = p.substring(1);
+    return p;
+  }
+
+  private WebResourceResponse serve(String assetPath, int code, String reason) throws IOException {
+    InputStream in = getAssets().open(assetPath);
+    String mime = mimeOf(assetPath);
+    Map<String, String> headers = new HashMap<>();
+    /* 本地资源，禁掉 HTTP 缓存层，避免升级 APK 后 WebView 还拿旧文件 */
+    headers.put("Cache-Control", "no-store");
+    String encoding = isText(mime) ? "utf-8" : null;
+    return new WebResourceResponse(mime, encoding, code, reason, headers, in);
+  }
+
+  private WebResourceResponse plain(int code, String reason) {
+    ByteArrayInputStream empty = new ByteArrayInputStream(new byte[0]);
+    return new WebResourceResponse("text/plain", "utf-8", code, reason,
+        new HashMap<String, String>(), empty);
+  }
+
+  private static boolean isText(String mime) {
+    return mime.startsWith("text/")
+        || mime.equals("application/json")
+        || mime.equals("application/javascript")
+        || mime.equals("application/manifest+json")
+        || mime.equals("image/svg+xml")
+        || mime.equals("application/xml");
+  }
+
+  private static String mimeOf(String p) {
+    int dot = p.lastIndexOf('.');
+    String ext = dot < 0 ? "" : p.substring(dot + 1).toLowerCase();
+    switch (ext) {
+      case "html":
+      case "htm":
+        return "text/html";
+      case "css":
+        return "text/css";
+      case "js":
+      case "mjs":
+        return "application/javascript";
+      case "json":
+        return "application/json";
+      case "webmanifest":
+        return "application/manifest+json";
+      case "wasm":
+        return "application/wasm";
+      case "onnx":
+      case "ort":
+      case "bin":
+        return "application/octet-stream";
+      case "svg":
+        return "image/svg+xml";
+      case "png":
+        return "image/png";
+      case "jpg":
+      case "jpeg":
+        return "image/jpeg";
+      case "webp":
+        return "image/webp";
+      case "avif":
+        return "image/avif";
+      case "gif":
+        return "image/gif";
+      case "ico":
+        return "image/x-icon";
+      case "wav":
+        return "audio/wav";
+      case "mp3":
+        return "audio/mpeg";
+      case "mp4":
+        return "video/mp4";
+      case "woff":
+        return "font/woff";
+      case "woff2":
+        return "font/woff2";
+      case "ttf":
+        return "font/ttf";
+      case "otf":
+        return "font/otf";
+      case "xml":
+        return "application/xml";
+      case "txt":
+      case "md":
+        return "text/plain";
+      case "pdf":
+        return "application/pdf";
+      default:
+        return "application/octet-stream";
+    }
+  }
+
+  /* ── 保存图片 ───────────────────────────────────────── */
+
+  /* 把页面的 blob 下载接管过来：点「保存图片」后读 blob → data URL → 交给原生写盘 */
+  private void hookDownload(WebView view) {
+    final String js =
+        "(function(){"
+      + "  if (window.__wowDlHooked) return;"
+      + "  window.__wowDlHooked = 1;"
+      + "  document.addEventListener('click', function(e){"
+      + "    var a = e.target && e.target.closest ? e.target.closest('#tol-dl') : null;"
+      + "    if (!a || !window.WowNative) return;"
+      + "    var href = a.getAttribute('href') || '';"
+      + "    if (href.indexOf('blob:') !== 0) return;"
+      + "    fetch(href).then(function(r){ return r.blob(); }).then(function(b){"
+      + "      var fr = new FileReader();"
+      + "      fr.onload = function(){"
+      + "        window.WowNative.saveDataUrl(String(fr.result),"
+      + "          a.getAttribute('download') || 'upscaled.png');"
+      + "      };"
+      + "      fr.readAsDataURL(b);"
+      + "    }).catch(function(){});"
+      + "  }, true);"
+      + "})();";
+    view.evaluateJavascript(js, null);
+  }
+
+  class Bridge {
+    @JavascriptInterface
+    public void saveDataUrl(final String dataUrl, final String name) {
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          final String msg = save(dataUrl, name);
+          runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+              Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+            }
+          });
+        }
+      }).start();
+    }
+
+    /* 导出日志：崩溃记录 + 应用/设备信息 + 页面传来的运行环境参数 */
+    @JavascriptInterface
+    public void exportLog(final String extra) {
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          String msg;
+          try {
+            msg = writeLogFile(buildLog(extra));
+          } catch (Throwable e) {
+            msg = "导出失败：" + e.getMessage();
+          }
+          final String out = msg;
+          runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+              Toast.makeText(MainActivity.this, out, Toast.LENGTH_LONG).show();
+            }
+          });
+        }
+      }).start();
+    }
+
+    /* 设置里切深/浅色时调用：状态栏、导航栏、WebView 底色跟页面一起变。
+       跟随系统时页面也会调这里，所以不依赖 Activity 重建。 */
+    @JavascriptInterface
+    public void setNight(final boolean night) {
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          applyBars(night);
+        }
+      });
+    }
+
+    /* ── 保存目录 ───────────────────────────────────────
+       默认写系统「下载」；可以用 SAF 指定一个目录，权限持久化，
+       重启后仍然有效。设置页的小字显示真实路径。 */
+
+    @JavascriptInterface
+    public String getSaveDir() {
+      JSONObject o = new JSONObject();
+      try {
+        String uri = prefs().getString(K_DIR, "");
+        boolean custom = uri != null && !uri.isEmpty();
+        o.put("custom", custom);
+        o.put("label", custom ? treeLabel(Uri.parse(uri)) : "默认「下载」");
+      } catch (Exception ignore) {
+      }
+      return o.toString();
+    }
+
+    @JavascriptInterface
+    public String pickSaveDir() {
+      try {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(i, REQ_DIR);
+        return "opened";
+      } catch (Exception e) {
+        return "打不开目录选择器：" + e.getMessage();
+      }
+    }
+
+    @JavascriptInterface
+    public void resetSaveDir() {
+      String old = prefs().getString(K_DIR, "");
+      if (old != null && !old.isEmpty()) {
+        try {
+          getContentResolver().releasePersistableUriPermission(Uri.parse(old),
+              Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Exception ignore) {
+        }
+      }
+      prefs().edit().remove(K_DIR).apply();
+    }
+
+    /* ── 通知栏进度 ─────────────────────────────────────
+       返回值给页面判断：on / off / denied / unsupported。
+       Android 13 起要先拿到 POST_NOTIFICATIONS，没给就弹系统授权框。 */
+
+    private boolean canNotify() {
+      if (Build.VERSION.SDK_INT < 33) return true;
+      return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+          == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void ensureChannel() {
+      if (Build.VERSION.SDK_INT < 26) return;
+      NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+      if (nm == null) return;
+      if (nm.getNotificationChannel(CH_PROGRESS) != null) return;
+      NotificationChannel ch = new NotificationChannel(CH_PROGRESS, "增强进度",
+          NotificationManager.IMPORTANCE_LOW);
+      ch.setShowBadge(false);
+      ch.enableVibration(false);
+      ch.setSound(null, null);
+      nm.createNotificationChannel(ch);
+    }
+
+    @JavascriptInterface
+    public boolean getNotify() {
+      return prefs().getBoolean(K_NOTIF, false);
+    }
+
+    @JavascriptInterface
+    public String setNotify(boolean on) {
+      if (!on) {
+        prefs().edit().putBoolean(K_NOTIF, false).apply();
+        cancelNotif();
+        return "off";
+      }
+      prefs().edit().putBoolean(K_NOTIF, true).apply();
+      if (!canNotify()) {
+        if (Build.VERSION.SDK_INT >= 33) {
+          runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+              requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF);
+            }
+          });
+        }
+        return "denied";
+      }
+      return "on";
+    }
+
+    private void cancelNotif() {
+      try {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(NID_PROGRESS);
+      } catch (Throwable ignore) {
+      }
+    }
+
+    /* pct < 0 表示收掉通知；0 表示开始（不确定进度），1..99 是百分比 */
+    @JavascriptInterface
+    public void notifyProgress(final int pct, final String title) {
+      if (!prefs().getBoolean(K_NOTIF, false)) return;
+      if (pct < 0) { cancelNotif(); return; }
+      if (!canNotify()) return;
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          try {
+            ensureChannel();
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            Intent open = new Intent(MainActivity.this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(MainActivity.this, CH_PROGRESS)
+                : new Notification.Builder(MainActivity.this);
+            b.setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle(title == null || title.isEmpty() ? "画质提升" : title)
+                .setContentIntent(pi)
+                .setOngoing(pct < 100)
+                .setOnlyAlertOnce(true);
+            if (pct <= 0) {
+              b.setContentText("正在计算…").setProgress(0, 0, true);
+            } else {
+              b.setContentText("已完成 " + pct + "%").setProgress(100, pct, false);
+            }
+            nm.notify(NID_PROGRESS, b.build());
+          } catch (Throwable ignore) {
+          }
+        }
+      });
+    }
+
+    /* 计算期间给窗口加 FLAG_KEEP_SCREEN_ON：
+       熄屏后系统会把页面冻住，推理停摆，表现就是「进度条不动、特别慢」。 */
+    @JavascriptInterface
+    public void setBusy(final boolean on) {
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          if (on) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          }
+        }
+      });
+    }
+
+    @JavascriptInterface
+    public long cacheSize() {
+      return measureCache();
+    }
+
+    /* 检查更新确认「已经是最新版」之后，把下载过的安装包删掉：
+       安装器已经用完，留在 cache/update 里只是白占十几 MB（这里在界面上看不到，
+       只有「清除缓存」才清得到）。下载失败留下的残包也一并清掉。
+       返回本次释放的字节数，没有文件就是 0。 */
+    @JavascriptInterface
+    public long cleanUpdate() {
+      File dir = new File(getCacheDir(), "update");
+      if (!dir.isDirectory()) return 0;
+      long before = dirSize(dir);
+      clearDir(dir);
+      return Math.max(0, before - dirSize(dir));
+    }
+
+    /* 系统当前是不是深色。页面的「跟随系统」必须问这里，不能靠
+       prefers-color-scheme：WebView 的媒体查询受 App 主题影响，
+       系统明明没开深色也可能报 dark（上一版就是这么误判的）。 */
+    @JavascriptInterface
+    public boolean isSystemDark() {
+      return (getResources().getConfiguration().uiMode
+          & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /* 返回本次清掉的字节数。WebView.clearCache 只能在 UI 线程调，
+       所以下派到主线程再等它一下；JS 跑在 WebView 的脚本线程，不会卡界面。
+       只清缓存目录和 HTTP/代码缓存，localStorage 里的设置项与页面历史都留下。 */
+    @JavascriptInterface
+    public long clearCache() {
+      final long before = measureCache();
+      final WebView wv = web;
+      final CountDownLatch lock = new CountDownLatch(1);
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          try {
+            if (wv != null) wv.clearCache(true);
+          } catch (Throwable ignore) {
+            /* WebView 已经销毁也无所谓，下面照删目录 */
+          } finally {
+            lock.countDown();
+          }
+        }
+      });
+      try {
+        lock.await(1500, TimeUnit.MILLISECONDS);
+      } catch (InterruptedException ignore) {
+      }
+      wipeCacheDirs();
+      return Math.max(0, before - measureCache());
+    }
+
+    /* 当前版本，设置页先拿它填右侧文字 */
+    @JavascriptInterface
+    public String appInfo() {
+      JSONObject o = new JSONObject();
+      try {
+        o.put("versionName", localVersionName());
+        o.put("versionCode", localVersionCode());
+      } catch (Exception ignore) {
+      }
+      return o.toString();
+    }
+
+    /* 拉清单比版本号；结果统一走 window.__wowUpdate(type, data) 回页面 */
+    @JavascriptInterface
+    public void checkUpdate() {
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          try {
+            JSONObject m = fetchJson(UPDATE_MANIFEST);
+            int remote = m.optInt("versionCode", 0);
+            int local = localVersionCode();
+            JSONObject d = new JSONObject();
+            d.put("hasUpdate", remote > local);
+            d.put("versionName", m.optString("versionName", ""));
+            d.put("versionCode", remote);
+            d.put("size", m.optLong("size", 0));
+            d.put("sha256", m.optString("sha256", ""));
+            d.put("url", m.optString("url", ""));
+            d.put("notes", m.optString("notes", ""));
+            d.put("currentName", localVersionName());
+            d.put("currentCode", local);
+            emit("check", d);
+          } catch (Exception e) {
+            emit("error", errOf("check", e));
+          }
+        }
+      }).start();
+    }
+
+    /* 下载 → 校验 sha256 + 包内版本号 → 交给系统安装器。
+       文件名带版本号、下载前清空目录：绝不让上一次留下的旧包被安装器捡走。
+       （曾出现「提示 1.8 装完却是 1.5」，多半就是固定文件名 + 安装器复用旧文件） */
+    @JavascriptInterface
+    public void downloadUpdate(final String url, final String sha256, final long size,
+                               final int expectCode) {
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          File out = null;
+          try {
+            File dir = new File(getCacheDir(), "update");
+            if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+            clearDir(dir);
+            out = new File(dir, "wow-upscale-v" + expectCode + ".apk");
+            long got;
+            try {
+              got = download(resolveUrl(url), out, size);
+            } catch (Exception first) {
+              /* 镜像下不动就换主站的同一路径重试一次（去掉分享码参数） */
+              String alt = altUrl(url);
+              if (alt == null || alt.equals(url)) throw first;
+              got = download(resolveUrl(alt), out, size);
+            }
+            String actual = sha256Of(out);
+            if (sha256 != null && sha256.length() >= 32
+                && !sha256.equalsIgnoreCase(actual)) {
+              out.delete();
+              throw new IOException("安装包校验不通过，已删除");
+            }
+            /* 落盘的是哪个版本，就绝不让别的版本进安装器 */
+            PackageInfo ap = getPackageManager().getPackageArchiveInfo(out.getAbsolutePath(), 0);
+            if (ap == null) {
+              out.delete();
+              throw new IOException("安装包无法解析，已删除");
+            }
+            int apCode = Build.VERSION.SDK_INT >= 28
+                ? (int) ap.getLongVersionCode() : ap.versionCode;
+            if (!getPackageName().equals(ap.packageName) || (expectCode > 0 && apCode != expectCode)) {
+              out.delete();
+              throw new IOException("下载到的是 v" + ap.versionName + "（" + apCode
+                  + "），不是要装的 v" + expectCode + "，已删除");
+            }
+            JSONObject d = new JSONObject();
+            d.put("bytes", got);
+            d.put("sha256", actual);
+            d.put("versionCode", apCode);
+            d.put("versionName", ap.versionName == null ? "" : ap.versionName);
+            emit("downloaded", d);
+            final File apk = out;
+            runOnUiThread(new Runnable() {
+              @Override
+              public void run() {
+                installApk(apk);
+              }
+            });
+          } catch (Exception e) {
+            if (out != null && out.exists()) out.delete();
+            emit("error", errOf("download", e));
+          }
+        }
+      }).start();
+    }
+  }
+
+  /* ── 检查更新：网络 / 校验 / 安装 ───────────────────── */
+
+  private void emit(String type, JSONObject data) {
+    JSONObject o = new JSONObject();
+    try {
+      o.put("type", type);
+      o.put("data", data);
+    } catch (Exception ignore) {
+    }
+    /* JSON 本身就是合法的 JS 字面量，直接内联，不用再拼引号 */
+    final String js = "window.__wowUpdate&&window.__wowUpdate(" + o + ");";
+    runOnUiThread(new Runnable() {
+      @Override
+      public void run() {
+        if (web != null) web.evaluateJavascript(js, null);
+      }
+    });
+  }
+
+  private static JSONObject errOf(String where, Exception e) {
+    JSONObject o = new JSONObject();
+    try {
+      o.put("where", where);
+      String m = e.getMessage();
+      o.put("message", m == null || m.isEmpty() ? e.getClass().getSimpleName() : m);
+    } catch (Exception ignore) {
+    }
+    return o;
+  }
+
+  private JSONObject fetchJson(String url) throws Exception {
+    try {
+      return fetchJsonOnce(url);
+    } catch (Exception first) {
+      /* 镜像挂了 / 分享码变了就退回主站，别让界面只报一句网络错误就收场 */
+      if (url == null || !url.startsWith(MIRROR_BASE)) throw first;
+      return fetchJsonOnce(UPDATE_MANIFEST_ALT);
+    }
+  }
+
+  private JSONObject fetchJsonOnce(String url) throws Exception {
+    URL u = new URL(url + (url.indexOf('?') >= 0 ? "&" : "?") + "v=" + System.currentTimeMillis());
+    HttpURLConnection c = (HttpURLConnection) u.openConnection();
+    c.setConnectTimeout(NET_TIMEOUT_MS);
+    c.setReadTimeout(NET_TIMEOUT_MS);
+    c.setInstanceFollowRedirects(true);
+    c.setRequestProperty("Accept", "application/json");
+    c.setRequestProperty("Cache-Control", "no-cache");
+    InputStream in = null;
+    try {
+      int code = c.getResponseCode();
+      if (code != 200) throw new IOException("清单返回 HTTP " + code);
+      in = c.getInputStream();
+      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+      return new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+    } finally {
+      if (in != null) try { in.close(); } catch (IOException ignore) {}
+      c.disconnect();
+    }
+  }
+
+  /* 相对路径按站点根解析，清单里写 /dl/xxx.apk 即可 */
+  private static URL resolveUrl(String rel) throws IOException {
+    if (rel == null || rel.trim().isEmpty()) throw new IOException("清单里没有下载地址");
+    try {
+      return new URL(rel.trim());
+    } catch (Exception ignore) {
+      try {
+        return new URL(new URL(MIRROR_BASE), rel.trim());
+      } catch (Exception e) {
+        throw new IOException("下载地址无效");
+      }
+    }
+  }
+
+  /* 清单里写的是镜像地址；镜像下不动就换主站同路径（去掉 sharecode）。
+     清单万一只给了相对路径（/dl/xxx.apk），也按主站拼一个兜底。 */
+  private static String altUrl(String raw) {
+    if (raw == null) return null;
+    String s = raw.trim();
+    if (s.startsWith(MIRROR_BASE)) {
+      String out = MAIN_BASE + s.substring(MIRROR_BASE.length());
+      return out.replace("?sharecode=" + SHARE_CODE, "").replace("&sharecode=" + SHARE_CODE, "");
+    }
+    if (s.startsWith("/")) return MAIN_BASE + s;
+    return null;
+  }
+
+  private long download(URL u, File out, long expect) throws IOException {
+    HttpURLConnection c = (HttpURLConnection) u.openConnection();
+    c.setConnectTimeout(NET_TIMEOUT_MS);
+    c.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
+    c.setInstanceFollowRedirects(true);
+    /* 别让服务器回 gzip：APK 已经压缩过，压了反而要再解一遍，进度也对不上 */
+    c.setRequestProperty("Accept-Encoding", "identity");
+    InputStream in = null;
+    FileOutputStream fo = null;
+    try {
+      int code = c.getResponseCode();
+      if (code != 200) throw new IOException("下载返回 HTTP " + code);
+      long total = c.getContentLengthLong();
+      if (total <= 0) total = expect;
+
+      in = new BufferedInputStream(c.getInputStream(), 64 * 1024);
+      fo = new FileOutputStream(out);
+      byte[] buf = new byte[64 * 1024];
+      long got = 0;
+      long last = 0;
+      int n;
+      while ((n = in.read(buf)) > 0) {
+        fo.write(buf, 0, n);
+        got += n;
+        long now = System.currentTimeMillis();
+        if (now - last > 250) {
+          last = now;
+          JSONObject d = new JSONObject();
+          try {
+            d.put("got", got);
+            d.put("total", total);
+          } catch (Exception ignore) {
+          }
+          emit("progress", d);
+        }
+      }
+      if (total > 0 && got != total) throw new IOException("下载不完整（" + got + "/" + total + "）");
+      fo.flush();
+      /* 立刻落盘：安装器读的是磁盘上的文件，别让缓冲还没写完就交给系统 */
+      try { fo.getFD().sync(); } catch (IOException ignore) {}
+      return got;
+    } finally {
+      if (fo != null) try { fo.close(); } catch (IOException ignore) {}
+      if (in != null) try { in.close(); } catch (IOException ignore) {}
+      c.disconnect();
+    }
+  }
+
+  /* 清空我们自己的下载目录（只动 cache/update） */
+  private static void clearDir(File dir) {
+    File[] fs = dir.listFiles();
+    if (fs == null) return;
+    for (File f : fs) {
+      if (f.isDirectory()) clearDir(f);
+      f.delete();
+    }
+  }
+
+  private static String sha256Of(File f) throws Exception {
+    MessageDigest md = MessageDigest.getInstance("SHA-256");
+    FileInputStream in = new FileInputStream(f);
+    try {
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+    } finally {
+      in.close();
+    }
+    StringBuilder sb = new StringBuilder(64);
+    for (byte b : md.digest()) {
+      int v = b & 0xFF;
+      if (v < 16) sb.append('0');
+      sb.append(Integer.toHexString(v));
+    }
+    return sb.toString();
+  }
+
+  private int localVersionCode() {
+    try {
+      PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+      return Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+    } catch (Exception e) {
+      return 0;
+    }
+  }
+
+  private String localVersionName() {
+    try {
+      String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+      return v == null ? "?" : v;
+    } catch (Exception e) {
+      return "?";
+    }
+  }
+
+  /* Android 8 起装 APK 要先有「安装未知应用」授权；没有就先跳系统开关页 */
+  private void installApk(File apk) {
+    try {
+      if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+        pendingInstall = apk;
+        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:" + getPackageName()));
+        startActivity(i);
+        return;
+      }
+      Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
+      Intent i = new Intent(Intent.ACTION_VIEW);
+      i.setDataAndType(uri, "application/vnd.android.package-archive");
+      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivity(i);
+    } catch (Exception e) {
+      emit("error", errOf("install", e));
+    }
+  }
+
+  /* ── 缓存统计与清理 ─────────────────────────────────── */
+
+  private long measureCache() {
+    long n = dirSize(getCacheDir());
+    File ext = getExternalCacheDir();
+    if (ext != null) n += dirSize(ext);
+    File aw = new File(getApplicationInfo().dataDir, "app_webview");
+    if (aw.isDirectory()) {
+      n += dirSize(new File(aw, "Default/HTTP Cache"));
+      n += dirSize(new File(aw, "Default/Code Cache"));
+      n += dirSize(new File(aw, "Default/Service Worker"));
+      n += dirSize(new File(aw, "GPUCache"));
+      n += dirSize(new File(aw, "ShaderCache"));
+    }
+    return n;
+  }
+
+  private void wipeCacheDirs() {
+    deleteChildren(getCacheDir());
+    File ext = getExternalCacheDir();
+    if (ext != null) deleteChildren(ext);
+    File aw = new File(getApplicationInfo().dataDir, "app_webview");
+    if (aw.isDirectory()) {
+      /* 只动缓存类子目录：Local Storage、IndexedDB 里存着主题设置，不能碰 */
+      deleteChildren(new File(aw, "Default/HTTP Cache"));
+      deleteChildren(new File(aw, "Default/Code Cache"));
+      deleteChildren(new File(aw, "Default/Service Worker"));
+      deleteChildren(new File(aw, "GPUCache"));
+      deleteChildren(new File(aw, "ShaderCache"));
+    }
+  }
+
+  private static long dirSize(File f) {
+    if (f == null || !f.exists()) return 0;
+    if (f.isFile()) return f.length();
+    File[] kids = f.listFiles();
+    if (kids == null) return 0;
+    long n = 0;
+    for (File k : kids) n += dirSize(k);
+    return n;
+  }
+
+  private static void deleteChildren(File dir) {
+    File[] kids = dir == null ? null : dir.listFiles();
+    if (kids == null) return;
+    for (File k : kids) deleteTree(k);
+  }
+
+  private static void deleteTree(File f) {
+    if (f == null) return;
+    if (f.isDirectory()) {
+      File[] kids = f.listFiles();
+      if (kids != null) for (File k : kids) deleteTree(k);
+    }
+    f.delete();
+  }
+
+  /* 写进 SAF 选中的目录；失败返回 null（调用方退回「下载」） */
+  private String saveToTree(Uri tree, String fileName, byte[] bytes) {
+    OutputStream os = null;
+    try {
+      Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree,
+          DocumentsContract.getTreeDocumentId(tree));
+      Uri file = DocumentsContract.createDocument(getContentResolver(), dir, "image/png", fileName);
+      if (file == null) return null;
+      os = getContentResolver().openOutputStream(file);
+      if (os == null) return null;
+      os.write(bytes);
+      os.flush();
+      return "已保存到「" + treeLabel(tree) + "」：" + fileName;
+    } catch (Exception e) {
+      return null;
+    } finally {
+      if (os != null) try { os.close(); } catch (IOException ignore) {}
+    }
+  }
+
+  /* ── 崩溃日志 ─────────────────────────────────────── */
+
+  private File crashFile() {
+    return new File(getFilesDir(), "crash.log");
+  }
+
+  private void installCrashHandler() {
+    final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+    Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+      @Override
+      public void uncaughtException(Thread t, Throwable e) {
+        try {
+          StringWriter sw = new StringWriter();
+          PrintWriter pw = new PrintWriter(sw);
+          e.printStackTrace(pw);
+          pw.flush();
+          logCrash("线程 " + t.getName(), sw.toString());
+        } catch (Throwable ignore) {
+        }
+        if (prev != null) prev.uncaughtException(t, e);
+      }
+    });
+  }
+
+  private synchronized void logCrash(String where, String detail) {
+    try {
+      String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+      String text = "[" + ts + "] " + where + "\n" + detail + "\n\n";
+      File f = crashFile();
+      /* 只留最近 40KB，免得日志文件无限长 */
+      if (f.exists() && f.length() > 40960) {
+        String old = readText(f);
+        int cut = old.length() > 30000 ? old.length() - 30000 : 0;
+        text = old.substring(cut) + text;
+      }
+      FileOutputStream fo = new FileOutputStream(f, false);
+      fo.write(text.getBytes("UTF-8"));
+      fo.close();
+    } catch (Throwable ignore) {
+    }
+  }
+
+  private static String readText(File f) throws IOException {
+    FileInputStream in = new FileInputStream(f);
+    ByteArrayOutputStream bo = new ByteArrayOutputStream();
+    byte[] buf = new byte[8192];
+    int n;
+    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+    in.close();
+    return new String(bo.toByteArray(), "UTF-8");
+  }
+
+  /* ── 导出日志 ───────────────────────────────────────
+     应用信息 + 设备信息 + 设置 + 最近一次耗时 + 崩溃记录，
+     写成 txt 存进「下载」，方便直接发出去。 */
+  private String buildLog(String extra) {
+    StringBuilder sb = new StringBuilder();
+    String line = "----------------------------------------\n";
+    sb.append("Wow 画质提升 · 诊断日志\n");
+    sb.append("导出时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        .format(new Date())).append('\n').append(line);
+
+    sb.append("[应用]\n");
+    sb.append("版本: ").append(localVersionName()).append(" (").append(localVersionCode()).append(")\n");
+    sb.append("包名: ").append(getPackageName()).append('\n');
+    try {
+      PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+      sb.append("安装: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+          .format(new Date(pi.firstInstallTime))).append('\n');
+      sb.append("更新: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+          .format(new Date(pi.lastUpdateTime))).append('\n');
+    } catch (Exception ignore) {
+    }
+    sb.append(line);
+
+    sb.append("[设备]\n");
+    sb.append("厂商/型号: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+    sb.append("系统: Android ").append(Build.VERSION.RELEASE)
+        .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+    sb.append("ABI: ").append(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?").append('\n');
+    DisplayMetrics dm = getResources().getDisplayMetrics();
+    sb.append("屏幕: ").append(dm.widthPixels).append('x').append(dm.heightPixels)
+        .append(" @").append(dm.density).append('\n');
+    try {
+      ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+      ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+      if (am != null) {
+        am.getMemoryInfo(mi);
+        sb.append("内存: 总 ").append(mi.totalMem / 1048576).append(" MB / 可用 ")
+            .append(mi.availMem / 1048576).append(" MB\n");
+      }
+    } catch (Exception ignore) {
+    }
+    try {
+      PackageInfo wv = WebView.getCurrentWebViewPackage();
+      if (wv != null) sb.append("WebView: ").append(wv.packageName).append(' ')
+          .append(wv.versionName).append('\n');
+    } catch (Throwable ignore) {
+    }
+    sb.append(line);
+
+    sb.append("[设置]\n");
+    String dir = prefs().getString(K_DIR, "");
+    sb.append("深色模式: ").append(nightMode ? "深色" : "浅色").append('\n');
+    sb.append("通知栏进度: ").append(prefs().getBoolean(K_NOTIF, false) ? "开" : "关").append('\n');
+    sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? "默认「下载」" : treeLabel(Uri.parse(dir))).append('\n');
+    sb.append(line);
+
+    sb.append("[运行环境 / 最近一次耗时]\n");
+    sb.append(extra == null || extra.trim().isEmpty() ? "(无)" : extra.trim()).append('\n');
+    sb.append(line);
+
+    sb.append("[最近崩溃]\n");
+    File cf = crashFile();
+    if (cf.exists()) {
+      try {
+        sb.append(readText(cf));
+      } catch (IOException ignore) {
+        sb.append("(读取失败)\n");
+      }
+    } else {
+      sb.append("(没有记录)\n");
+    }
+    return sb.toString();
+  }
+
+  private String writeLogFile(String text) {
+    String name = "WowUpscale-log-"
+        + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
+    try {
+      byte[] bytes = text.getBytes("UTF-8");
+      if (Build.VERSION.SDK_INT >= 29) {
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+        cv.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+        if (uri == null) return "导出失败：系统没有给下载目录写权限";
+        OutputStream os = getContentResolver().openOutputStream(uri);
+        if (os == null) return "导出失败：无法写入下载目录";
+        os.write(bytes);
+        os.close();
+      } else {
+        File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null) return "导出失败：找不到可写目录";
+        if (!dir.exists()) dir.mkdirs();
+        FileOutputStream fo = new FileOutputStream(new File(dir, name));
+        fo.write(bytes);
+        fo.close();
+      }
+      return "日志已导出到「下载」：" + name;
+    } catch (Exception e) {
+      return "导出失败：" + e.getMessage();
+    }
+  }
+
+  private String save(String dataUrl, String name) {
+    try {
+      int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
+      if (comma < 0) return "图片数据不完整，请重新生成";
+      byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+      String fileName = (name == null || name.trim().isEmpty()) ? "upscaled.png" : name.trim();
+
+      /* 指定过目录就走目录：SAF 建文件，同名由系统自动改名 */
+      String tree = prefs().getString(K_DIR, "");
+      if (tree != null && !tree.isEmpty()) {
+        String msg = saveToTree(Uri.parse(tree), fileName, bytes);
+        if (msg != null) return msg;
+        /* 目录失效（被删 / 权限被回收）就退到下载，别白等一场 */
+      }
+
+      if (Build.VERSION.SDK_INT >= 29) {
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+        cv.put(MediaStore.Downloads.MIME_TYPE, "image/png");
+        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+        if (uri == null) return "保存失败：系统没有给下载目录写权限";
+        OutputStream os = getContentResolver().openOutputStream(uri);
+        if (os == null) return "保存失败：无法写入下载目录";
+        os.write(bytes);
+        os.close();
+        return "已保存到「下载」：" + fileName;
+      }
+
+      File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+      if (dir == null) return "保存失败：找不到可写目录";
+      if (!dir.exists()) dir.mkdirs();
+      File f = new File(dir, fileName);
+      FileOutputStream fo = new FileOutputStream(f);
+      fo.write(bytes);
+      fo.close();
+      return "已保存：" + f.getAbsolutePath();
+    } catch (Exception e) {
+      return "保存失败：" + e.getMessage();
+    }
+  }
+
+  /* ── 选图回填 ───────────────────────────────────────── */
+
+  @Override
+  protected void onActivityResult(int req, int res, @Nullable Intent data) {
+    if (req == REQ_DIR) {
+      if (res == RESULT_OK && data != null && data.getData() != null) {
+        Uri tree = data.getData();
+        try {
+          getContentResolver().takePersistableUriPermission(tree,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Exception ignore) {
+        }
+        prefs().edit().putString(K_DIR, tree.toString()).apply();
+        String label = treeLabel(tree);
+        if (web != null) {
+          web.evaluateJavascript("window.__wowDirChanged&&window.__wowDirChanged()", null);
+        }
+        Toast.makeText(this, "保存目录已改为：" + label, Toast.LENGTH_LONG).show();
+      }
+      return;
+    }
+    if (req == REQ_PICK) {
+      if (filePathCallback == null) return;
+      Uri[] out = null;
+      if (res == RESULT_OK && data != null) {
+        if (data.getClipData() != null) {
+          int n = data.getClipData().getItemCount();
+          out = new Uri[n];
+          for (int i = 0; i < n; i++) out[i] = data.getClipData().getItemAt(i).getUri();
+        } else if (data.getData() != null) {
+          out = new Uri[] { data.getData() };
+        }
+      }
+      filePathCallback.onReceiveValue(out);
+      filePathCallback = null;
+      return;
+    }
+    super.onActivityResult(req, res, data);
+  }
+
+  /* 系统弹窗里给了通知权限：把开关状态再同步一次，页面上的小字也跟着变 */
+  @Override
+  public void onRequestPermissionsResult(int req, String[] perms, int[] grants) {
+    super.onRequestPermissionsResult(req, perms, grants);
+    if (req != REQ_NOTIF) return;
+    boolean ok = grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED;
+    prefs().edit().putBoolean(K_NOTIF, ok).apply();
+    if (web != null) {
+      web.evaluateJavascript("window.__wowNotifChanged&&window.__wowNotifChanged()", null);
+    }
+    if (!ok) Toast.makeText(this, "没有通知权限，增强时不会显示进度", Toast.LENGTH_LONG).show();
+  }
+
+  @Override
+  public boolean onKeyDown(int code, KeyEvent e) {
+    if (code == KeyEvent.KEYCODE_BACK && web != null && web.canGoBack()) {
+      web.goBack();
+      return true;
+    }
+    return super.onKeyDown(code, e);
+  }
+
+  /* manifest 里声明了 uiMode，系统切深/浅色时 Activity 不重建，
+     状态栏颜色交给页面重新算（手动模式下可能和系统不一致） */
+  @Override
+  public void onConfigurationChanged(Configuration cfg) {
+    super.onConfigurationChanged(cfg);
+    /* 旋转 / 分屏会换一套系统栏内边距，重新算一遍 */
+    applyBars(nightMode);
+    if (web != null) {
+      web.evaluateJavascript("window.__wowSyncNight&&window.__wowSyncNight()", null);
+    }
+  }
+
+  /* 从「安装未知应用」开关页回来：刚才下好的包直接接着装 */
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (pendingInstall == null) return;
+    File apk = pendingInstall;
+    pendingInstall = null;
+    boolean allowed = Build.VERSION.SDK_INT < 26
+        || getPackageManager().canRequestPackageInstalls();
+    if (allowed) {
+      installApk(apk);
+    } else {
+      emit("error", errOf("install", new IOException("还没有允许安装未知来源应用")));
+    }
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (web != null) {
+      web.loadUrl("about:blank");
+      web.destroy();
+      web = null;
+    }
+    super.onDestroy();
+  }
+}

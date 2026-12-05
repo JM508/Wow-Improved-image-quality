@@ -1,0 +1,29 @@
+# 构建产物
+build/
+app/build/
+android-app/build/
+android-app/.gradle/
+.gradle/
+out/
+
+# 本机配置与签名（绝不入库）
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# Node
+node_modules/
+desktop/web/
+desktop/dist/
+desktop/dist-*/
+package-lock.json
+
+# 编辑器与系统
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
