@@ -117,6 +117,11 @@ public class MainActivity extends Activity {
   private static final String CH_PROGRESS = "upscale_progress";
   private static final int NID_PROGRESS = 7101;
 
+  /* 默认落在「下载」下这个专属文件夹：设置里显示的就是这一层，
+     跟文件管理里看到的目录对得上，图片也不会摊在下载根目录。 */
+  private static final String SAVE_SUB = "Wow画质提升";
+  private static final String SAVE_LABEL = "下载/" + SAVE_SUB;
+
   /* 更新清单和 APK 都在站点 /dl/ 下，主站和镜像各放一份。
      主站 wow-d9s.pages.dev 在境外 CF 上，国内下 10MB 的包，20 秒才爬到 1%。
      镜像域走国内节点，实测 3.3MB/s。所以清单默认从镜像拉，主站当后手。
@@ -252,20 +257,33 @@ public class MainActivity extends Activity {
     return getSharedPreferences(PREF, Context.MODE_PRIVATE);
   }
 
-  /* 把 tree URI 翻译成人能看懂的路径：primary:DCIM/图 → /storage/emulated/0/DCIM/图 */
+  /* 把 tree URI 翻成文件管理里看到的那一段：primary:Download/图 → 下载/图。
+     只留存储根以下的部分，设置项那一行放得下；常见目录用系统的中文名。 */
   private String treeLabel(Uri tree) {
     try {
       String id = DocumentsContract.getTreeDocumentId(tree);
       int c = id.indexOf(':');
       String vol = c >= 0 ? id.substring(0, c) : id;
       String rel = c >= 0 ? id.substring(c + 1) : "";
-      String base = "primary".equalsIgnoreCase(vol)
-          ? Environment.getExternalStorageDirectory().getAbsolutePath()
-          : "/storage/" + vol;
-      return rel.isEmpty() ? base : base + "/" + rel;
+      if (rel.isEmpty()) return "primary".equalsIgnoreCase(vol) ? "内部存储" : vol;
+      String[] seg = rel.split("/");
+      seg[0] = cnDir(seg[0]);
+      StringBuilder sb = new StringBuilder(seg[0]);
+      for (int i = 1; i < seg.length; i++) sb.append('/').append(seg[i]);
+      return sb.toString();
     } catch (Exception e) {
-      return tree == null ? "默认「下载」" : tree.toString();
+      return tree == null ? SAVE_LABEL : tree.toString();
     }
+  }
+
+  private static String cnDir(String name) {
+    if ("Download".equalsIgnoreCase(name)) return "下载";
+    if ("Pictures".equalsIgnoreCase(name)) return "图片";
+    if ("DCIM".equalsIgnoreCase(name)) return "相机";
+    if ("Documents".equalsIgnoreCase(name)) return "文档";
+    if ("Movies".equalsIgnoreCase(name)) return "视频";
+    if ("Music".equalsIgnoreCase(name)) return "音乐";
+    return name;
   }
 
   private static int barColorFor(boolean night) {
@@ -523,8 +541,8 @@ public class MainActivity extends Activity {
     }
 
     /* 保存目录
-       默认写系统「下载」；可以用 SAF 指定一个目录，权限持久化，
-       重启后仍然有效。设置页的小字显示真实路径。 */
+       默认写「下载/Wow画质提升」；可以用 SAF 指定一个目录，权限持久化，
+       重启后仍然有效。设置页的小字显示的就是文件管理里那一层目录。 */
 
     @JavascriptInterface
     public String getSaveDir() {
@@ -533,7 +551,7 @@ public class MainActivity extends Activity {
         String uri = prefs().getString(K_DIR, "");
         boolean custom = uri != null && !uri.isEmpty();
         o.put("custom", custom);
-        o.put("label", custom ? treeLabel(Uri.parse(uri)) : "默认「下载」");
+        o.put("label", custom ? treeLabel(Uri.parse(uri)) : SAVE_LABEL);
       } catch (Exception ignore) {
       }
       return o.toString();
@@ -1225,7 +1243,7 @@ public class MainActivity extends Activity {
     String dir = prefs().getString(K_DIR, "");
     sb.append("深色模式: ").append(nightMode ? "深色" : "浅色").append('\n');
     sb.append("通知栏进度: ").append(prefs().getBoolean(K_NOTIF, false) ? "开" : "关").append('\n');
-    sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? "默认「下载」" : treeLabel(Uri.parse(dir))).append('\n');
+    sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? SAVE_LABEL : treeLabel(Uri.parse(dir))).append('\n');
     sb.append(line);
 
     sb.append("[运行环境 / 最近一次耗时]\n");
@@ -1294,17 +1312,21 @@ public class MainActivity extends Activity {
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
         cv.put(MediaStore.Downloads.MIME_TYPE, "image/png");
+        /* 目录写在下载下的专属文件夹里，系统会按需建好 */
+        cv.put(MediaStore.MediaColumns.RELATIVE_PATH,
+            Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_SUB);
         Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
         if (uri == null) return "保存失败：系统没有给下载目录写权限";
         OutputStream os = getContentResolver().openOutputStream(uri);
         if (os == null) return "保存失败：无法写入下载目录";
         os.write(bytes);
         os.close();
-        return "已保存到「下载」：" + fileName;
+        return "已保存到「" + SAVE_LABEL + "」：" + fileName;
       }
 
-      File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-      if (dir == null) return "保存失败：找不到可写目录";
+      File base = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+      if (base == null) return "保存失败：找不到可写目录";
+      File dir = new File(base, SAVE_SUB);
       if (!dir.exists()) dir.mkdirs();
       File f = new File(dir, fileName);
       FileOutputStream fo = new FileOutputStream(f);
