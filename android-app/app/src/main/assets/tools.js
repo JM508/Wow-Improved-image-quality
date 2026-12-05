@@ -12,10 +12,12 @@
      · 单线程：numThreads = 1，workerCount = 1。多线程要 COOP+COEP，
        本站没开（开了会孤立整个站点，影响其它页面）。
      · 一次只算一张：state.busy 互斥，按钮直接禁用，避免并发把内存打爆。
-     · 算完立刻 release() + terminate()，并 close() 掉所有 ImageBitmap；
-       下次再建新实例。模型文件走浏览器 HTTP 缓存，重建不重新下载。
-     · 入口长边按模型封顶（4× → 1024，2× → 1600），输出最大约 4096²，
-       峰值内存可控在百 MB 量级。
+     · 算完调用 release() + terminate()，并 close() 掉所有 ImageBitmap，
+       下次再建新实例。wasm 线性内存只增不缩，这块内存不会立刻还给系统，
+       会留在页面里给下一张复用，进程退出时才收回。
+       模型文件走浏览器 HTTP 缓存，重建不重新下载。
+     · 入口不设长边上限（分块推理，峰值内存只跟单块尺寸有关），
+       代价是超大图输出尺寸大、耗时线性上涨，仍可能吃满设备内存。
 
    CSP：script-src 需 'wasm-unsafe-eval'，worker-src 需 blob:
        （库用 Blob URL 起 worker）。见 static/_headers。

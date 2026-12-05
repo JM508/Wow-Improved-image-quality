@@ -1,0 +1,52 @@
+plugins {
+  id 'com.android.application'
+}
+
+android {
+  namespace 'com.wow.upscale'
+  compileSdk 34
+
+  defaultConfig {
+    applicationId "com.wow.upscale"
+    minSdk 26
+    targetSdk 34
+    versionCode 14
+    versionName "1.13"
+  }
+
+  buildTypes {
+    debug {
+      applicationIdSuffix ""
+    }
+    release {
+      minifyEnabled false
+      /* 用工程内的固定 keystore 签名，保证以后升级能覆盖安装；
+         keystore 路径与口令见 keystore.properties（只在本机，不入库）。 */
+      if (rootProject.file("keystore.properties").exists()) {
+        def props = new Properties()
+        rootProject.file("keystore.properties").withInputStream { props.load(it) }
+        signingConfig signingConfigs.create("release") {
+          storeFile rootProject.file(props.storeFile)
+          storePassword props.storePassword
+          keyAlias props.keyAlias
+          keyPassword props.keyPassword
+        }
+        signingConfig = signingConfigs.release
+      }
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  packagingOptions {
+    /* 模型与 wasm 已经是压缩过的格式，aapt 再压一遍没意义还慢 */
+    jniLibs { useLegacyPackaging false }
+  }
+}
+
+dependencies {
+  implementation 'androidx.webkit:webkit:1.11.0'
+}
