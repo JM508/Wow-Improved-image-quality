@@ -76,7 +76,7 @@ keyPassword=...
 
 - `versionCode` 每发一版必须 +1：应用内更新靠它比对，同版本号改内容不会被识别为新版。
 - 应用启动后会静默拉一次更新清单（JSON：`versionCode` / `versionName` / `size` / `sha256` / `url` / `notes`），
-  发现更高版本就弹窗，用户选「立刻安装」后下载、校验、交给系统安装器。
+  发现更高版本就弹窗，选「立刻安装」后下载、校验、交给系统安装器。
 - 下载的包放在 `cache/update/`，文件名带版本号；下载前清空该目录，交给安装器前用
   `getPackageArchiveInfo()` 核对包内 `versionCode`，不符直接删包，避免装错版本。
 - 检查更新确认「已经是最新版」后，脚本会调用原生 `cleanUpdate()` 把下载目录清掉，不留下十几 MB 的旧包。
