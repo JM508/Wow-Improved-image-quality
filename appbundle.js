@@ -1501,12 +1501,13 @@ body {
            calc(env(safe-area-inset-bottom, 0px) + 18px);
 }
 /* 卡片底板在应用里不需要：站点那块实底是为了压住壁纸，应用底色是纯色。
-   去掉背景、边框和圆角，只留一条窄内边距给齿轮按钮让位。
+   去掉背景、边框和圆角。顶部留白加大，把标题压到画面偏下，跟右上角
+   固定的设置齿轮拉开层次；齿轮是 fixed 定位，不跟着内容一起下移。
    选择器带 #app 是为了压过下面从 site.css 截过来的 .tool-root。 */
 #app .tool-root {
   width: 100%;
   margin: 0;
-  padding: 24px 4px 6px;
+  padding: 124px 4px 6px;
   background: none;
   border: 0;
   border-radius: 0;
