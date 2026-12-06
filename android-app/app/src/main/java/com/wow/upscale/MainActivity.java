@@ -612,6 +612,57 @@ public class MainActivity extends Activity {
       }
     }
 
+    /* 支持开发的收款码
+       随包放在 assets/support/wechat.png。这里直接读那份资源写进相册，不经过页面：
+       省一次 base64 编解码，也避免重新压缩把码糊掉。
+       Android 10 起写 MediaStore 的 Pictures 集合，目录由系统建；
+       26-28 没有免权限的公共图片目录，落到应用自己的外部图片目录。 */
+    @JavascriptInterface
+    public String saveSupportQr() {
+      InputStream in = null;
+      try {
+        in = getAssets().open("support/wechat.png");
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[16 * 1024];
+        int n;
+        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        byte[] bytes = bos.toByteArray();
+
+        String fileName = "wow-wechat-qr-" + System.currentTimeMillis() + ".png";
+        if (Build.VERSION.SDK_INT >= 29) {
+          ContentValues cv = new ContentValues();
+          cv.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
+          cv.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+          cv.put(MediaStore.Images.Media.RELATIVE_PATH,
+              Environment.DIRECTORY_PICTURES + "/" + SAVE_SUB);
+          Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+          if (uri == null) return "保存失败：系统没有给相册写权限";
+          OutputStream os = getContentResolver().openOutputStream(uri);
+          if (os == null) return "保存失败：无法写入相册";
+          os.write(bytes);
+          os.close();
+          return "已保存到相册：图片/" + SAVE_SUB;
+        }
+
+        File base = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+        if (base == null) return "保存失败：找不到可写目录";
+        File dir = new File(base, SAVE_SUB);
+        if (!dir.exists() && !dir.mkdirs()) return "保存失败：建不了目录";
+        File f = new File(dir, fileName);
+        FileOutputStream fo = new FileOutputStream(f);
+        fo.write(bytes);
+        fo.close();
+        return "已保存：" + f.getAbsolutePath();
+      } catch (Exception e) {
+        return "保存失败：" + e.getMessage();
+      } finally {
+        try {
+          if (in != null) in.close();
+        } catch (Exception ignore) {
+        }
+      }
+    }
+
     /* 通知栏进度
        返回值给页面判断：on / off / denied / unsupported。
        Android 13 起要先拿到 POST_NOTIFICATIONS，没给就弹系统授权框。 */

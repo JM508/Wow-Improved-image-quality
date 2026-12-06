@@ -490,6 +490,84 @@ body {
 .st-dlg-btn:active { filter: brightness(0.94); }
 .st-dlg-primary { color: #fff; background: var(--accent, #0a84ff); }
 
+/* 支持开发页：顶上一条实心主题色横幅，下面一张收款码卡片。
+   横幅不用渐变：强调色会跟着动态色彩换，写死的第二档颜色会打架。 */
+.st-sup-head {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: 14px;
+  margin: 4px 0 14px; padding: 18px;
+  border-radius: 16px;
+  background: var(--accent, #0a84ff);
+  color: #fff;
+}
+.st-sup-head::after {
+  content: ""; position: absolute; top: -46px; right: -34px;
+  width: 128px; height: 128px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+  pointer-events: none;
+}
+.st-sup-ico {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; justify-content: center;
+  flex: 0 0 auto; width: 44px; height: 44px;
+  border-radius: 50%; background: rgba(255, 255, 255, 0.22);
+}
+.st-sup-ht {
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column; gap: 5px; min-width: 0;
+}
+.st-sup-t { font-size: 17px; font-weight: 600; }
+.st-sup-s { font-size: 12.5px; line-height: 1.4; color: rgba(255, 255, 255, 0.86); }
+
+.st-sup-card { padding: 20px 18px 18px; text-align: center; }
+.st-sup-ct { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+/* 码图下面垫一块白：图若是透明底，深色模式里也得能扫 */
+.st-sup-qr {
+  display: flex; align-items: center; justify-content: center;
+  width: 236px; height: 236px; margin: 0 auto;
+  background: #fff; border-radius: 14px;
+}
+.st-sup-qr img { display: block; width: 216px; height: 216px; object-fit: contain; }
+.st-sup-hint {
+  margin: 14px 0 0;
+  font-size: 12.5px; line-height: 1.55;
+  color: var(--secondary, #8e8e93);
+}
+.st-sup-empty {
+  margin-top: 14px; padding: 24px 18px;
+  font-size: 13px; line-height: 1.6; text-align: center;
+  color: var(--secondary, #8e8e93);
+  background: var(--tertiary, #f2f3f5);
+  border-radius: 12px;
+}
+.st-sup-empty[hidden] { display: none; }
+
+.st-sup-note {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-top: 14px; padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--accent-soft, rgba(10, 132, 255, 0.14));
+  font-size: 13px; line-height: 1.6;
+  color: var(--secondary, #6b7280);
+}
+.st-sup-note p { margin: 0; }
+.st-sup-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent, #0a84ff); }
+
+.st-sup-thanks {
+  margin: 18px 0 0; text-align: center;
+  font-size: 13.5px; color: var(--secondary, #8e8e93);
+}
+.st-sup-save {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 50px; margin-top: 18px;
+  font: inherit; font-size: 15px; font-weight: 600;
+  color: #fff; background: var(--accent, #0a84ff);
+  border: 0; border-radius: 12px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-sup-save:active { filter: brightness(0.94); }
+.st-sup-save[hidden] { display: none; }
+
 @media (max-width: 520px) {
   .st-title { font-size: 18px; }
   .st-body { padding: 0 12px; }
@@ -681,6 +759,15 @@ body {
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
         </button>
+        <button type="button" class="st-row" id="st-go-support">
+          <span class="st-row-t is-col">
+            <span>支持开发</span>
+            <span class="st-row-s">微信扫码，支持继续维护</span>
+          </span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
       </div>
     </div>
   </section>
@@ -756,6 +843,58 @@ body {
       <li>Real-CUGAN 对线稿、插画、二次元立绘效果最好；实拍人像与风景用 Real-ESRGAN 更稳。</li>
     </ul>
       </div>
+    </div>
+  </section>
+
+  <section class="st-page" id="st-support" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-support-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">支持开发</h2>
+    </header>
+    <div class="st-body">
+      <div class="st-sup-head">
+        <span class="st-sup-ico">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor"
+               stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <path d="M12 19.6C9.2 17.4 5 14.2 5 10.8A3.6 3.6 0 0 1 12 8.4a3.6 3.6 0 0 1 7 2.4c0 3.4-4.2 6.6-7 8.8Z"/>
+            <path d="M9 12.4c1.2.7 2.8.6 3.8-.2"/>
+          </svg>
+        </span>
+        <span class="st-sup-ht">
+          <span class="st-sup-t">支持开发</span>
+          <span class="st-sup-s">你的支持，是这个工具继续维护下去的动力</span>
+        </span>
+      </div>
+
+      <div class="st-card st-sup-card" id="st-sup-card">
+        <p class="st-sup-ct">微信扫码</p>
+        <div class="st-sup-qr">
+          <img id="st-sup-img" src="../../support/wechat.png" alt="微信收款码" width="216" height="216">
+        </div>
+        <p class="st-sup-hint">保存到相册后，打开微信「扫一扫」，右上角相册里选这张图即可</p>
+      </div>
+
+      <div class="st-sup-empty" id="st-sup-empty" hidden>
+        收款码还没有放进应用，这一项暂时是空的。
+      </div>
+
+      <div class="st-sup-note">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>
+        </svg>
+        <p>画质提升完全免费，所有功能都不需要付费。觉得有用、愿意的话，可以扫码支持一下。</p>
+      </div>
+
+      <p class="st-sup-thanks">感谢每一份支持</p>
+
+      <button type="button" class="st-sup-save" id="st-sup-save">保存收款码到相册</button>
     </div>
   </section>
 </div>
@@ -853,12 +992,14 @@ body {
   var pageMain = document.getElementById("st-main");
   var pageTheme = document.getElementById("st-theme");
   var pageAbout = document.getElementById("st-about");
+  var pageSupport = document.getElementById("st-support");
   var steps = [];
 
   function showPage(name) {
     pageMain.hidden = name !== "main";
     pageTheme.hidden = name !== "theme";
     pageAbout.hidden = name !== "about";
+    pageSupport.hidden = name !== "support";
     layer.scrollTop = 0;
     render();
   }
@@ -916,6 +1057,46 @@ body {
   document.getElementById("st-go-about").addEventListener("click", function () {
     push("about");
   });
+  document.getElementById("st-support-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
+  document.getElementById("st-go-support").addEventListener("click", function () {
+    push("support");
+  });
+
+  /* 支持开发：收款码随包放在 assets/support 下，安卓侧直接读这份资源写进相册，
+     不用页面转 base64。桌面版和网页没有这条通道，退化成浏览器下载。 */
+  var supImg = document.getElementById("st-sup-img");
+  var supSave = document.getElementById("st-sup-save");
+  var supCard = document.getElementById("st-sup-card");
+  var supEmpty = document.getElementById("st-sup-empty");
+
+  function supMissing() {
+    if (supCard) supCard.hidden = true;
+    if (supEmpty) supEmpty.hidden = false;
+    if (supSave) supSave.hidden = true;
+  }
+  if (supImg) {
+    supImg.addEventListener("error", supMissing);
+    /* 已经加载失败过的图不会再触发 error，补一次兜底 */
+    if (supImg.complete && !supImg.naturalWidth) supMissing();
+  }
+  if (supSave) {
+    supSave.addEventListener("click", function () {
+      var r = native("saveSupportQr");
+      if (r === null) {
+        var a = document.createElement("a");
+        a.href = "../../support/wechat.png";
+        a.download = "wow-wechat-qr.png";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast("已下载收款码图片");
+        return;
+      }
+      toast(r || "保存失败");
+    });
+  }
 
   /* 外观模式三段按钮：跟随系统 / 浅色 / 深色 */
   var segBox = document.getElementById("st-theme");
