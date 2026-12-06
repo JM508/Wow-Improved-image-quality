@@ -1,4 +1,4 @@
-# 画质提升
+# Wow 画质提升
 
 选一张图，把分辨率放大 2 倍或 4 倍。模型用 Real-CUGAN 和 Real-ESRGAN，推理靠 onnxruntime-web 跑在 WASM 里，全程在本机完成，图片不出设备，断网也能用。
 
