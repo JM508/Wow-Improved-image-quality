@@ -1574,11 +1574,24 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* 平台从壁纸取到的强调色，Android 12 才有这套调色板 */
+  /* 平台从壁纸取到的强调色，Android 12 起才有这套调色板。
+     YunX 走 dynamicLightColorScheme/dynamicDarkColorScheme 从系统色板取 primary，
+     这里照同一条路：把 Context 包进 values-v31 那两个只用于取色的轻量主题，
+     colorPrimary 指向 system_accent1_600（浅）/ 200（深）。
+     不引整个 Material 库 —— 包多 4MB 只为拿一个颜色不划算。 */
   private String systemAccent() {
     if (Build.VERSION.SDK_INT < 31) return DEFAULT_ACCENT;
     try {
-      int c = getResources().getColor(android.R.color.system_accent1_500, getTheme());
+      int style = nightMode ? R.style.DynamicAccentDark : R.style.DynamicAccentLight;
+      android.view.ContextThemeWrapper ctx =
+          new android.view.ContextThemeWrapper(this, style);
+      android.util.TypedValue tv = new android.util.TypedValue();
+      if (ctx.getTheme().resolveAttribute(android.R.attr.colorPrimary, tv, true)
+          && tv.type >= android.util.TypedValue.TYPE_INT_COLOR_ARGB8
+          && tv.type <= android.util.TypedValue.TYPE_INT_COLOR_RGB4) {
+        return String.format("#%06X", 0xFFFFFF & tv.data);
+      }
+      int c = ctx.getResources().getColor(android.R.color.system_accent1_500, ctx.getTheme());
       return String.format("#%06X", 0xFFFFFF & c);
     } catch (Throwable e) {
       return DEFAULT_ACCENT;

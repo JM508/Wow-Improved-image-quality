@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 只用来取色的两个轻量主题：继承系统 Theme.Material，把 colorPrimary
+         指到 Material You 的 system_accent1 档位。Android 12 起这些色值由
+         系统按壁纸生成，深浅各取一档，跟 Material3 DynamicColors 同源。
+         Activity 本身不用它们，避免 WebView 的 prefers-color-scheme 被带偏。 -->
+    <style name="DynamicAccentLight" parent="@android:style/Theme.Material.Light">
+        <item name="android:colorPrimary">@android:color/system_accent1_600</item>
+    </style>
+    <style name="DynamicAccentDark" parent="@android:style/Theme.Material">
+        <item name="android:colorPrimary">@android:color/system_accent1_200</item>
+    </style>
+</resources>

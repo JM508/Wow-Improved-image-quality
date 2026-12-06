@@ -967,11 +967,22 @@ body {
     var val = document.getElementById("st-theme-val");
     if (val) val.textContent = mode === "follow" ? "跟随系统" : (mode === "dark" ? "深色" : "浅色");
   }
+  /* 深浅切换后重新取色：系统色板浅色用 600、深色用 200 那档，
+     只取一次会停在启动时的那一档。跟在 syncBars 后面，原生才知道新深浅。 */
+  function syncAccent() {
+    var raw = native("getThemeColor");
+    if (!raw) return;
+    try {
+      var t = JSON.parse(raw);
+      if (t && t.supported && t.accent) applyAccent(t.accent);
+    } catch (e) {}
+  }
   function apply() {
     /* 深浅始终写成明确的 data-theme，不让媒体查询插手配色：
        跟随系统时用原生给的答案，手动时用选定的值。 */
     root.setAttribute("data-theme", nowDark() ? "dark" : "light");
     syncBars();
+    syncAccent();
     render();
   }
   /* 系统切深色：跟随模式整页换肤，手动模式只重算状态栏 */
