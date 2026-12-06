@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
   private static final String K_DIR = "save_dir";
   private static final String K_NOTIF = "notify_progress";
   private static final String K_KEEP = "keep_awake";
+  private static final String K_TONE = "dynamic_color";
   private static final String CH_PROGRESS = "upscale_progress";
   private static final int NID_PROGRESS = 7101;
 
@@ -124,6 +125,9 @@ public class MainActivity extends Activity {
      跟文件管理里看到的目录对得上，图片也不会摊在下载根目录。 */
   private static final String SAVE_SUB = "Wow画质提升";
   private static final String SAVE_LABEL = "下载/" + SAVE_SUB;
+
+  /* 动态色彩取不到时的兜底颜色，跟页面 CSS 里的 --accent 一致 */
+  private static final String DEFAULT_ACCENT = "#0a84ff";
 
   /* 更新清单和 APK 都在站点 /dl/ 下，主站和镜像各放一份。
      主站 wow-d9s.pages.dev 在境外 CF 上，国内下 10MB 的包，20 秒才爬到 1%。
@@ -678,6 +682,29 @@ public class MainActivity extends Activity {
       applyKeepAwake();
       if (on) askBatteryExempt();
       return on ? "on" : "off";
+    }
+
+    /* 主题色：动态色彩用平台给的强调色（Android 12 起），关掉回默认蓝。
+       12 以下没有这套调色板，直接告诉页面不支持，页面把开关置灰。 */
+    @JavascriptInterface
+    public String getThemeColor() {
+      JSONObject o = new JSONObject();
+      try {
+        boolean supported = Build.VERSION.SDK_INT >= 31;
+        boolean on = supported && prefs().getBoolean(K_TONE, true);
+        o.put("supported", supported);
+        o.put("dynamic", on);
+        o.put("accent", on ? systemAccent() : DEFAULT_ACCENT);
+      } catch (Exception ignore) {
+      }
+      return o.toString();
+    }
+
+    @JavascriptInterface
+    public String setDynamicColor(boolean on) {
+      if (Build.VERSION.SDK_INT < 31) return "unsupported";
+      prefs().edit().putBoolean(K_TONE, on).apply();
+      return on ? systemAccent() : DEFAULT_ACCENT;
     }
 
     /* pct < 0 表示收掉通知；0 表示开始（不确定进度），1..99 是百分比 */
@@ -1280,6 +1307,8 @@ public class MainActivity extends Activity {
     sb.append("[设置]\n");
     String dir = prefs().getString(K_DIR, "");
     sb.append("深色模式: ").append(nightMode ? "深色" : "浅色").append('\n');
+    sb.append("主题色: ").append(Build.VERSION.SDK_INT >= 31 && prefs().getBoolean(K_TONE, true)
+        ? "动态色彩 " + systemAccent() : "默认").append('\n');
     sb.append("通知栏进度: ").append(prefs().getBoolean(K_NOTIF, false) ? "开" : "关").append('\n');
     sb.append("锁屏保活: ").append(prefs().getBoolean(K_KEEP, false) ? "开" : "关")
         .append(" / 电池优化白名单: ").append(batteryExempt() ? "已加" : "未加").append('\n');
@@ -1491,6 +1520,17 @@ public class MainActivity extends Activity {
     try {
       if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
     } catch (Throwable ignore) {
+    }
+  }
+
+  /* 平台从壁纸取到的强调色，Android 12 才有这套调色板 */
+  private String systemAccent() {
+    if (Build.VERSION.SDK_INT < 31) return DEFAULT_ACCENT;
+    try {
+      int c = getResources().getColor(android.R.color.system_accent1_500, getTheme());
+      return String.format("#%06X", 0xFFFFFF & c);
+    } catch (Throwable e) {
+      return DEFAULT_ACCENT;
     }
   }
 

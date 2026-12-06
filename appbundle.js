@@ -81,9 +81,9 @@ function toolMarkup() {
 
 /* 3. 应用设置层
    这层只进应用包。浏览器里的工具页用不着「清缓存」「应用主题」这类东西。
-   交互是右上角齿轮进设置列表，再点进深色模式二级页，照手机系统设置的
+   交互是右上角齿轮进设置列表，再点进「主题与外观」二级页，照手机系统设置的
    样子做：浅灰底、白卡片、分组小标题、右边箭头。颜色都复用站点主题变量，
-   手动切深浅靠 html[data-theme]。 */
+   手动切深浅靠 html[data-theme]，主题色靠 --accent。 */
 
 const GEAR = `  <button type="button" class="st-gear" id="st-open" aria-label="设置" title="设置">
     <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" focusable="false">
@@ -194,6 +194,47 @@ const SETTINGS_CSS = `
 .st-row-v { flex: 0 0 auto; font-size: 15px; color: var(--secondary, #8e8e93); }
 .st-chev { flex: 0 0 auto; width: 18px; height: 18px; opacity: 0.5; }
 
+/* 主题色：图标 + 标题一行，点标题收起/展开下面的动态色彩 */
+.st-tone-h {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 60px; padding: 12px 16px;
+  font: inherit; color: inherit; text-align: left;
+  background: transparent; border: 0; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-tone-h:active { background: rgba(127, 127, 127, 0.08); }
+.st-tone-i { flex: 0 0 auto; width: 24px; height: 24px; color: var(--accent, #0a84ff); }
+.st-tone-t { flex: 1 1 auto; font-size: 16px; font-weight: 600; }
+.st-tone-c { transition: transform 0.2s ease; }
+.st-tone-h[aria-expanded="false"] .st-tone-c { transform: rotate(180deg); }
+.st-tone-b { border-top: 1px solid var(--border, #e5e5e7); }
+.st-tone-b[hidden] { display: none; }
+/* 展开后第一行不再画分隔线，上面那条已经画过了 */
+.st-tone-b .st-row::before { display: none; }
+
+/* 外观模式：说明一行 + 三段并排的选择块 */
+.st-hint {
+  margin: 0; padding: 14px 16px 12px;
+  font-size: 13.5px; line-height: 1.45;
+  color: var(--secondary, #8e8e93);
+}
+.st-seg { display: flex; gap: 8px; padding: 0 14px 14px; }
+.st-seg-b {
+  flex: 1 1 0; min-width: 0; min-height: 54px; padding: 0 8px;
+  font: inherit; font-size: 14.5px; font-weight: 600;
+  color: var(--text, #1a1c1f);
+  background: transparent; border: 1px solid var(--border, #d8dbe0);
+  border-radius: 10px; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.st-seg-b:active { filter: brightness(0.97); }
+.st-seg-b[aria-checked="true"] {
+  color: var(--accent, #0a84ff);
+  background: var(--accent-soft, rgba(10, 132, 255, 0.14));
+  border-color: transparent;
+}
+
 /* 开关：51×31 的胶囊，27 的滑块，深色下也是这一套 */
 .st-sw {
   position: relative; flex: 0 0 auto;
@@ -203,7 +244,7 @@ const SETTINGS_CSS = `
   transition: background-color 0.22s ease;
   -webkit-tap-highlight-color: transparent;
 }
-.st-sw.is-on { background: #0a84ff; }
+.st-sw.is-on { background: var(--accent, #0a84ff); }
 .st-sw[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .st-sw-k {
   position: absolute; top: 2px; left: 2px;
@@ -270,7 +311,7 @@ const SETTINGS_CSS = `
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .st-dlg-btn:active { filter: brightness(0.94); }
-.st-dlg-primary { color: #fff; background: #0a84ff; }
+.st-dlg-primary { color: #fff; background: var(--accent, #0a84ff); }
 
 @media (max-width: 520px) {
   .st-title { font-size: 18px; }
@@ -293,7 +334,10 @@ const SETTINGS_HTML = (aboutList) => `
       <p class="st-group">外观</p>
       <div class="st-card">
         <button type="button" class="st-row" id="st-go-theme">
-          <span class="st-row-t">深色模式</span>
+          <span class="st-row-t is-col">
+            <span>主题与外观</span>
+            <span class="st-row-s">主题色、动态色彩与深色模式</span>
+          </span>
           <span class="st-row-v" id="st-theme-val">跟随系统</span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -391,19 +435,46 @@ const SETTINGS_HTML = (aboutList) => `
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
              aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
-      <h2 class="st-title">深色模式</h2>
+      <h2 class="st-title">主题与外观</h2>
     </header>
     <div class="st-body">
       <div class="st-card">
-        <div class="st-row st-row-static">
-          <span class="st-row-t">深色模式</span>
-          <button type="button" class="st-sw" id="st-sw-dark" role="switch"
-                  aria-checked="false" aria-label="深色模式"><span class="st-sw-k"></span></button>
+        <button type="button" class="st-tone-h" id="st-tone-h" aria-expanded="true"
+                aria-controls="st-tone-b">
+          <svg class="st-tone-i" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+               aria-hidden="true" focusable="false">
+            <path d="M12 3a9 9 0 1 0 0 18h1.7a2.3 2.3 0 0 0 0-4.6h-1.4a2.3 2.3 0 0 1 0-4.6h3.4A5.3 5.3 0 0 0 21 6.5C21 4.6 17 3 12 3Z"/>
+            <circle cx="7.6" cy="11" r="1.1"/><circle cx="10.2" cy="7.2" r="1.1"/>
+            <circle cx="14.4" cy="6.6" r="1.1"/><circle cx="17.4" cy="9.2" r="1.1"/>
+          </svg>
+          <span class="st-tone-t">主题色</span>
+          <svg class="st-chev st-tone-c" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 15l6-6 6 6"/></svg>
+        </button>
+        <div class="st-tone-b" id="st-tone-b">
+          <div class="st-row st-row-static">
+            <span class="st-row-t is-col">
+              <span>动态色彩</span>
+              <span class="st-row-s" id="st-tone-s">从系统壁纸自动取色</span>
+            </span>
+            <button type="button" class="st-sw" id="st-sw-tone" role="switch"
+                    aria-checked="false" aria-label="动态色彩"><span class="st-sw-k"></span></button>
+          </div>
         </div>
-        <div class="st-row st-row-static">
-          <span class="st-row-t"><span>跟随系统设置</span><span class="st-row-s">根据系统设置切换深/浅模式</span></span>
-          <button type="button" class="st-sw is-on" id="st-sw-follow" role="switch"
-                  aria-checked="true" aria-label="跟随系统设置"><span class="st-sw-k"></span></button>
+      </div>
+
+      <p class="st-group">外观模式</p>
+      <div class="st-card">
+        <p class="st-hint">选择应用的明暗外观</p>
+        <div class="st-seg" role="radiogroup" aria-label="外观模式">
+          <button type="button" class="st-seg-b" data-mode="follow" role="radio"
+                  aria-checked="true">跟随系统</button>
+          <button type="button" class="st-seg-b" data-mode="light" role="radio"
+                  aria-checked="false">浅色</button>
+          <button type="button" class="st-seg-b" data-mode="dark" role="radio"
+                  aria-checked="false">深色</button>
         </div>
       </div>
     </div>
@@ -484,18 +555,15 @@ const SETTINGS_JS = `
     el.setAttribute("aria-checked", on ? "true" : "false");
   }
   function render() {
-    var d = nowDark();
-    setSw(document.getElementById("st-sw-follow"), state.follow);
-    var sd = document.getElementById("st-sw-dark");
-    setSw(sd, d);
-    if (sd) {
-      sd.setAttribute("aria-disabled", state.follow ? "true" : "false");
-      sd.title = state.follow ? "跟随系统时由系统决定" : "";
+    /* 三选一：跟随系统 / 浅色 / 深色，选中项用主题色描出来 */
+    var mode = state.follow ? "follow" : (state.dark ? "dark" : "light");
+    var segs = document.querySelectorAll("#st-theme .st-seg-b");
+    for (var i = 0; i < segs.length; i++) {
+      segs[i].setAttribute("aria-checked",
+        segs[i].getAttribute("data-mode") === mode ? "true" : "false");
     }
     var val = document.getElementById("st-theme-val");
-    if (val) {
-      val.textContent = state.follow ? "跟随系统" : (state.dark ? "已开启" : "已关闭");
-    }
+    if (val) val.textContent = mode === "follow" ? "跟随系统" : (mode === "dark" ? "深色" : "浅色");
   }
   function apply() {
     /* 深浅始终写成明确的 data-theme，不让媒体查询插手配色：
@@ -517,7 +585,7 @@ const SETTINGS_JS = `
      手动模式只需把状态栏再对齐一次 */
   window.__wowSyncNight = onSysChange;
 
-  /* 层级：设置列表和深色模式各占一层历史，返回键一层层退 */
+  /* 层级：设置列表和主题页各占一层历史，返回键一层层退 */
   var layer = document.getElementById("st-layer");
   var pageMain = document.getElementById("st-main");
   var pageTheme = document.getElementById("st-theme");
@@ -586,17 +654,23 @@ const SETTINGS_JS = `
     push("about");
   });
 
-  document.getElementById("st-sw-follow").addEventListener("click", function () {
-    state.follow = !state.follow;
-    /* 刚关掉跟随的时候，把眼前这个亮度固化成手动值，免得闪一下 */
-    if (!state.follow) state.dark = sysDark();
-    save(); apply();
-  });
-  document.getElementById("st-sw-dark").addEventListener("click", function () {
-    if (state.follow) return;
-    state.dark = !state.dark;
-    save(); apply();
-  });
+  /* 外观模式三段按钮：跟随系统 / 浅色 / 深色 */
+  var segBox = document.getElementById("st-theme");
+  if (segBox) {
+    segBox.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest(".st-seg-b") : null;
+      if (!b) return;
+      var mode = b.getAttribute("data-mode");
+      if (mode === "follow") {
+        state.follow = true;
+      } else {
+        state.dark = mode === "dark";
+        state.follow = false;
+      }
+      save();
+      apply();
+    });
+  }
 
   /* 缓存 */
   var cacheVal = document.getElementById("st-cache-val");
@@ -961,6 +1035,60 @@ const SETTINGS_JS = `
     });
   }
 
+  /* 主题色
+     动态色彩由系统从壁纸取色（Android 12 起平台直接给），关掉回到默认蓝。
+     取到的颜色写进 --accent，开关、主按钮、选中态跟着一起变。
+     「主题色」这一栏点标题能收起，跟系统设置里的做法一致。 */
+  var toneOn = false;
+  var toneH = document.getElementById("st-tone-h");
+  var toneB = document.getElementById("st-tone-b");
+  var toneSw = document.getElementById("st-sw-tone");
+  var toneS = document.getElementById("st-tone-s");
+
+  function applyAccent(hex) {
+    if (!hex) return;
+    root.style.setProperty("--accent", hex);
+    /* 8 位十六进制自带透明度，浅底和深底都能用。
+       工具页的按钮和选中态吃的是 --primary，一并换掉，主题色才不止设置页生效。 */
+    root.style.setProperty("--accent-soft", hex + "24");
+    root.style.setProperty("--primary", hex);
+  }
+  function renderTone() { setSw(toneSw, toneOn); }
+
+  var tone = native("getThemeColor");
+  if (tone) {
+    try {
+      var t = JSON.parse(tone);
+      toneOn = !!t.dynamic;
+      applyAccent(t.accent);
+      if (!t.supported) {
+        toneOn = false;
+        if (toneSw) toneSw.setAttribute("aria-disabled", "true");
+        if (toneS) toneS.textContent = "当前系统版本不支持自动取色";
+      }
+    } catch (e) {}
+  }
+  renderTone();
+
+  if (toneH && toneB) {
+    toneH.addEventListener("click", function () {
+      var open = toneH.getAttribute("aria-expanded") !== "false";
+      toneH.setAttribute("aria-expanded", open ? "false" : "true");
+      toneB.hidden = open;
+    });
+  }
+  if (toneSw) {
+    toneSw.addEventListener("click", function () {
+      var want = !toneOn;
+      var r = native("setDynamicColor", want);
+      if (r === null) { toast("桌面版跟随系统配色"); return; }
+      if (r === "unsupported") { toast("系统版本较低，暂不支持自动取色"); return; }
+      toneOn = want;
+      applyAccent(String(r));
+      renderTone();
+    });
+  }
+
   apply();
   refreshCache();
 
@@ -1007,6 +1135,9 @@ function page() {
   --secondary: #6b7280;
   --tertiary: #f2f3f5;
   --primary: #4f8cff;
+  /* 主题色：默认沿用原来的蓝，开了动态色彩后由原生换成本机取到的颜色 */
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.14);
   color-scheme: light dark;
 }
 /* 深浅色两套值：跟随时用 no-preference 的媒体查询，手动切换用 data-theme。
