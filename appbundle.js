@@ -315,6 +315,13 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
+        <button type="button" class="st-row" id="st-update">
+          <span class="st-row-t">检查更新</span>
+          <span class="st-row-v" id="st-update-val">—</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
       </div>
 
       <p class="st-group">存储</p>
@@ -351,12 +358,14 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
-        <button type="button" class="st-row" id="st-update">
-          <span class="st-row-t">检查更新</span>
-          <span class="st-row-v" id="st-update-val">—</span>
+        <button type="button" class="st-row" id="st-github">
+          <span class="st-row-t is-col">
+            <span>GitHub 仓库</span>
+            <span class="st-row-s">Wow-Upscale 源码与更新记录</span>
+          </span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
-               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
         </button>
       </div>
     </div>
@@ -740,6 +749,18 @@ const SETTINGS_JS = `
     });
   }
 
+  /* GitHub 仓库
+     安卓走原生的 ACTION_VIEW 交给系统浏览器，桌面没有这条通道就用 window.open。 */
+  var GH_URL = "https://github.com/JM508/Wow-Upscale";
+  var ghRow = document.getElementById("st-github");
+  if (ghRow) {
+    ghRow.addEventListener("click", function () {
+      var r = native("openUrl", GH_URL);
+      if (r === null) { window.open(GH_URL, "_blank"); return; }
+      if (String(r) !== "ok") toast(String(r || "打不开浏览器"));
+    });
+  }
+
   /* 检查更新
      安卓版拉站点的 /dl/upscale.json 比 versionCode，有新版本就下载，
      下完叫系统安装器。桌面版没有这条原生通道，只能提示去下完整包。 */
@@ -973,16 +994,30 @@ body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
-/* 安全区：刘海与手势条 */
+/* 安全区：刘海与手势条。应用里没有站点壁纸，容器让工具本体在屏幕上垂直居中：
+   内容比屏幕矮时上下留白平均，撑满或超出时照常滚动。 */
 #app {
   display: flex;
-  justify-content: center;
-  align-items: flex-start;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
   min-height: 100vh;
-  padding: calc(env(safe-area-inset-top, 0px) + 14px) 12px
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px
            calc(env(safe-area-inset-bottom, 0px) + 18px);
 }
-.tool-root { width: 100%; }
+/* 卡片底板在应用里不需要：站点那块实底是为了压住壁纸，应用底色是纯色。
+   去掉背景、边框和圆角，只留一条窄内边距给齿轮按钮让位。
+   选择器带 #app 是为了压过下面从 site.css 截过来的 .tool-root。 */
+#app .tool-root {
+  width: 100%;
+  margin: auto 0;
+  padding: 34px 4px 6px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+/* 齿轮中间的孔跟着页面底色挖，不跟卡片色 */
+.tool-root .st-gear-hole { fill: var(--page); }
 
 ${css}
 ${SETTINGS_CSS}

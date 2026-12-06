@@ -584,6 +584,23 @@ public class MainActivity extends Activity {
       prefs().edit().remove(K_DIR).apply();
     }
 
+    /* 设置里「GitHub 仓库」：交给系统浏览器打开，不在 WebView 里跳走。
+       只放行 https，避免把 file:// 或 intent:// 这类地址递进浏览器。 */
+
+    @JavascriptInterface
+    public String openUrl(String url) {
+      try {
+        Uri u = Uri.parse(url == null ? "" : url.trim());
+        if (!"https".equalsIgnoreCase(u.getScheme())) return "只支持 https 链接";
+        Intent i = new Intent(Intent.ACTION_VIEW, u);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
+        return "ok";
+      } catch (Exception e) {
+        return "打不开浏览器：" + e.getMessage();
+      }
+    }
+
     /* 通知栏进度
        返回值给页面判断：on / off / denied / unsupported。
        Android 13 起要先拿到 POST_NOTIFICATIONS，没给就弹系统授权框。 */
