@@ -762,8 +762,9 @@ const SETTINGS_JS = `
   }
 
   /* 检查更新
-     安卓版拉站点的 /dl/upscale.json 比 versionCode，有新版本就下载，
-     下完叫系统安装器。桌面版没有这条原生通道，只能提示去下完整包。 */
+     安卓版拉站点的 /dl/upscale.json 比 versionCode。手动点这一行只查不装：
+     查到新版就把结果显示在行尾，再点一次才开始下载，下完叫系统安装器。
+     桌面版没有这条原生通道，只能提示去下完整包。 */
   var upRow = document.getElementById("st-update");
   var upVal = document.getElementById("st-update-val");
   var appVer = "";
@@ -823,10 +824,12 @@ const SETTINGS_JS = `
         native("cleanUpdate");
         return;
       }
-      if (upVal) upVal.textContent = "发现 v" + d.versionName;
+      if (upVal) upVal.textContent = "可更新 v" + d.versionName;
       pending = d;
-      /* 自动检查与手动点检查都走同一个弹窗：稍后装 / 立刻装二选一 */
-      showDlg(d);
+      /* 手动点检查：只把结果写在行尾，等用户再点一次才下载，不弹窗也不占屏。
+         启动时的自动检查才弹「稍后安装 / 立刻安装」，那时用户没在等结果。 */
+      if (auto) showDlg(d);
+      else toast("发现 v" + d.versionName + "，再点一次开始下载");
       return;
     }
     if (ev.type === "progress") {
@@ -858,7 +861,24 @@ const SETTINGS_JS = `
     }
   };
 
-  /* 弹窗按钮：稍后装只收起，立刻装才开始下载；点遮罩也算稍后 */
+  /* 弹窗按钮：稍后装只收起（边上的更新仍留着，随时能再点），
+     立刻装才开始下载；点遮罩也算稍后 */
+  function startDownload(d) {
+    if (!d || updating) return;
+    updating = true;
+    pending = null;
+    installVer = d.versionName || "";
+    if (upVal) upVal.textContent = "0%";
+    try {
+      /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装 */
+      window.WowNative.downloadUpdate(d.url || "", d.sha256 || "", d.size || 0, d.versionCode || 0);
+    } catch (e) {
+      updating = false;
+      if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      toast("下载失败：无法调用下载");
+    }
+  }
+
   var laterBtn = document.getElementById("st-dlg-later");
   var nowBtn = document.getElementById("st-dlg-now");
   if (dlg) {
@@ -869,27 +889,14 @@ const SETTINGS_JS = `
   if (laterBtn) {
     laterBtn.addEventListener("click", function () {
       hideDlg(true);
-      pending = null;
-      if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      if (pending && upVal) upVal.textContent = "可更新 v" + pending.versionName;
     });
   }
   if (nowBtn) {
     nowBtn.addEventListener("click", function () {
       var d = pending;
       hideDlg(true);
-      if (!d || updating) return;
-      pending = null;
-      updating = true;
-      installVer = d.versionName || "";
-      if (upVal) upVal.textContent = "0%";
-      try {
-        /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装 */
-        window.WowNative.downloadUpdate(d.url || "", d.sha256 || "", d.size || 0, d.versionCode || 0);
-      } catch (e) {
-        updating = false;
-        if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
-        toast("下载失败：无法调用下载");
-      }
+      startDownload(d);
     });
   }
 
@@ -897,6 +904,8 @@ const SETTINGS_JS = `
     upRow.addEventListener("click", function () {
       if (updating) { toast("正在更新，请稍候"); return; }
       if (!canUpdate) { toast("桌面版请重新下载完整安装包"); return; }
+      /* 已经查到新版：这一次点击才开始下载，下载进度仍然显示在行尾 */
+      if (pending) { startDownload(pending); return; }
       if (navigator.onLine === false) { toast("检查失败，请检查网络连接"); return; }
       autoChecking = false;
       updating = true;
