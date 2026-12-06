@@ -114,7 +114,7 @@
       var t = Date.now();
       if (pct >= 0 && pct < 100 && t - lastNotify < 1000) return;
       lastNotify = t;
-      try { window.WowNative.notifyProgress(pct, "画质提升"); } catch (e) {}
+      try { window.WowNative.notifyProgress(pct, window.__wowI18n.t("t_notif_title")); } catch (e) {}
       return;
     }
     if (window.__wowNotify && typeof window.__wowNotify === "function") {
@@ -236,11 +236,11 @@
   }
   function estimateText(model, w, h) {
     var per = loadSpeed()[model];
-    if (!per) return w * h > 4000000 ? "，这张图很大，可能要几分钟" : "";
+    if (!per) return w * h > 4000000 ? window.__wowI18n.t("t_est_big") : "";
     var s = Math.round(tilesFor(model, w, h) * per / 1000);
-    if (s < 4) return "，按上次速度几秒就好";
-    if (s >= 60) return "，按上次速度大约 " + (Math.round(s / 6) / 10) + " 分钟";
-    return "，按上次速度大约 " + s + " 秒";
+    if (s < 4) return window.__wowI18n.t("t_est_secs");
+    if (s >= 60) return window.__wowI18n.t("t_est_min", { n: Math.round(s / 6) / 10 });
+    return window.__wowI18n.t("t_est_s", { n: s });
   }
 
   function pickModel() {
@@ -256,7 +256,7 @@
     }
     state.model = pickModel();
     if (state.bitmap && !state.busy) {
-      say("已选好，点「开始提升画质」即可" + estimateText(state.model, state.inW, state.inH));
+      say(window.__wowI18n.t("t_ready_pick") + estimateText(state.model, state.inW, state.inH));
       /* 换了模型就顺手预取对应的运行环境与模型文件 */
       warmModel(state.model);
     }
@@ -318,7 +318,7 @@
       return import(LIB_PATH + (ver ? "?v=" + ver : ""));
     }).then(function (mod) {
       var Upscaler = mod.Upscaler || (mod.default && mod.default.Upscaler);
-      if (!Upscaler) throw new Error("放大的库没加载成功");
+      if (!Upscaler) throw new Error(window.__wowI18n.t("t_lib_fail"));
       state.upscaler = new Upscaler({
         base: BASE,
         model: model,
@@ -335,15 +335,15 @@
   function accept(file) {
     if (!file) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
-      say("只支持 JPG / PNG / WebP");
+      say(window.__wowI18n.t("t_only_img"));
       return;
     }
     if (file.size > MAX_FILE_MB * 1048576) {
-      say("图片太大（超过 " + MAX_FILE_MB + " MB），请先压缩或裁剪");
+      say(window.__wowI18n.t("t_too_big", { n: MAX_FILE_MB }));
       return;
     }
     if (typeof createImageBitmap !== "function") {
-      say("这个浏览器不支持本地放大，请换新版 Chrome / Edge / Safari");
+      say(window.__wowI18n.t("t_no_browser"));
       return;
     }
     tip("");
@@ -365,9 +365,9 @@
       warmModel(pickModel());
       if (fileInfo) fileInfo.textContent = bmp.width + " × " + bmp.height + " · " + humanSize(file.size);
       if (runBtn) runBtn.disabled = false;
-      say("已选好，点「开始提升画质」即可" + estimateText(pickModel(), bmp.width, bmp.height));
+      say(window.__wowI18n.t("t_ready_pick") + estimateText(pickModel(), bmp.width, bmp.height));
     }).catch(function () {
-      say("这张图读不出来，换一张试试");
+      say(window.__wowI18n.t("t_read_fail"));
     });
   }
 
@@ -411,13 +411,13 @@
     if (state.busy || !state.bitmap) return;
     /* localhost 也算安全上下文，所以这里只拦真正的 http:// 局域网/域名访问 */
     if (!window.isSecureContext) {
-      say("这个页面不在 HTTPS 下，浏览器不允许跑 WASM，请在正式站点使用");
+      say(window.__wowI18n.t("t_no_https"));
       return;
     }
     var model = pickModel();
     state.busy = true;
     if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
-    say("准备中…");
+    say(window.__wowI18n.t("t_preparing"));
     progress(0, true);
     tip("");
 
@@ -437,11 +437,11 @@
           visH = p.h;
           /* 先报下载进度（真实字节），再进计算阶段；两段共用一条进度条，
              所以不会再出现「停在 25% 好几秒」那种一格一格的观感。 */
-          say("正在准备运行环境…");
+          say(window.__wowI18n.t("t_env_prep"));
           return warmModel(model, function (pct) {
             var v = pct * PRE_PCT;
             progress(v, true);
-            say(pct >= 1 ? "运行环境已就绪，开始计算…" : "正在准备运行环境… " + Math.round(v) + "%");
+            say(pct >= 1 ? window.__wowI18n.t("t_env_ready") : window.__wowI18n.t("t_env_prep_pct", { n: Math.round(v) }));
           });
         }).then(function () {
           return getUpscaler(model);
@@ -456,8 +456,8 @@
           var spent = Math.round((Date.now() - tStart) / 1000);
           var p = state.progress || 0;
           var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
-          say("正在计算… " + p + "% · 已用 " + spent + " 秒"
-            + (left > 0 ? " · 预计还剩 " + left + " 秒" : ""));
+          say(window.__wowI18n.t("t_computing", { p: p, s: spent })
+            + (left > 0 ? window.__wowI18n.t("t_eta", { n: left }) : ""));
         }, 1000);
         state.timer = timer;
         return up.upscale(capped, {
@@ -465,7 +465,7 @@
             var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
             state.progress = p;
             progress(PRE_PCT + p * (100 - PRE_PCT) / 100, true);
-            say("正在计算… " + p + "%");
+            say(window.__wowI18n.t("t_computing_pct", { p: p }));
             notify(p);
           }
         });
@@ -493,7 +493,7 @@
         draw(result, cw, ch);
         var from = visW + " × " + visH;
         if (dimsEl) {
-          dimsEl.textContent = from + " → " + cw + " × " + ch + "（" + f + " 倍）";
+          dimsEl.textContent = from + " → " + cw + " × " + ch + window.__wowI18n.t("t_times", { n: f });
         }
         progress(100, true);
         /* 完成后的话术由 draw() 的打包回调负责（「正在打包图片…」→「完成，可以保存了」），
@@ -511,7 +511,7 @@
         stopTimer();
         busy(false);
         notify(-1);
-        say("失败了：" + ((err && err.message) || String(err)));
+        say(window.__wowI18n.t("t_failed", { msg: (err && err.message) || String(err) }));
         progress(0, false);
         state.busy = false;
         if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
@@ -529,7 +529,7 @@
     canvas.width = w;
     canvas.height = h;
     var ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("画布不可用");
+    if (!ctx) throw new Error(window.__wowI18n.t("t_no_canvas"));
     /* 固定输入尺寸的模型要先补边（见 padForModel），这里只画真正的可见区 */
     ctx.drawImage(bitmap, 0, 0, w, h, 0, 0, w, h);
     if (outCard) outCard.hidden = false;
@@ -537,25 +537,25 @@
        以前这里先写「完成，可以保存了」再异步转码，在这段时间点保存只会跳回页首。 */
     if (dlLink) {
       dlLink.setAttribute("download", state.name + "-upscaled.png");
-      say("正在打包图片…");
+      say(window.__wowI18n.t("t_packing"));
       if (canvas.toBlob) {
         canvas.toBlob(function (blob) {
-          if (!blob) { say("打包失败，换一张图再试"); return; }
+          if (!blob) { say(window.__wowI18n.t("t_pack_fail")); return; }
           state.outUrl = URL.createObjectURL(blob);
           dlLink.setAttribute("href", state.outUrl);
           dlLink.setAttribute("aria-disabled", "false");
-          say("完成，可以保存了");
+          say(window.__wowI18n.t("t_done"));
         }, "image/png");
       } else {
         /* 极老的浏览器没有 toBlob，退回同步 toDataURL（会卡一下，但至少点得动） */
         try {
           dlLink.setAttribute("href", canvas.toDataURL("image/png"));
           dlLink.setAttribute("aria-disabled", "false");
-          say("完成，可以保存了");
-        } catch (e) { say("打包失败，换一张图再试"); }
+          say(window.__wowI18n.t("t_done"));
+        } catch (e) { say(window.__wowI18n.t("t_pack_fail")); }
       }
     } else {
-      say("完成，可以保存了");
+      say(window.__wowI18n.t("t_done"));
     }
     try {
       canvas.scrollIntoView({ block: "nearest", behavior: "smooth" });

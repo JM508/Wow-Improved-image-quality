@@ -15,6 +15,8 @@
 */
 const fs = require("fs");
 const path = require("path");
+const { I18N, LANG_ALIAS } = require("./i18n-data.js");
+const { localizeTools } = require("./localize-tools.js");
 
 const HERE = __dirname;
 const REPO = path.join(HERE, "repo");
@@ -70,10 +72,16 @@ function toolMarkup() {
   must(aboutSec.test(html), "shortcode 里找不到 tool-about 说明区");
   html = html.replace(aboutSec, "");
 
-  /* 标题副文案：不再是「不出浏览器」 */
+  /* 标题副文案：只留「2× / 4× 超分」，去掉「图片不出手机」 */
   html = html.replace(
     /<p class="tool-hero-s">[\s\S]*?<\/p>/,
-    '<p class="tool-hero-s">2× / 4× 超分，图片不出手机</p>'
+    '<p class="tool-hero-s">2× / 4× 超分</p>'
+  );
+
+  /* 底部那行初始提示去掉；tol-status 元素保留，运行时照常显示进度。 */
+  html = html.replace(
+    /(<p class="tool-status"[^>]*>)[\s\S]*?(<\/p>)/,
+    "$1$2"
   );
 
   return { html, about };
@@ -234,6 +242,11 @@ const SETTINGS_CSS = `
   background: var(--accent-soft, rgba(10, 132, 255, 0.14));
   border-color: transparent;
 }
+
+/* 语言选项行：右端的对勾只在选中项显示 */
+.st-lang-row { cursor: pointer; }
+.st-lang-tick { flex: 0 0 auto; color: var(--accent, #0a84ff); visibility: hidden; }
+.st-lang-row.is-on .st-lang-tick { visibility: visible; }
 
 /* 开关：51×31 的胶囊，27 的滑块，深色下也是这一套 */
 .st-sw {
@@ -421,6 +434,16 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
+        <button type="button" class="st-row" id="st-go-lang">
+          <span class="st-row-t is-col">
+            <span>语言</span>
+            <span class="st-row-s">应用界面的显示语言</span>
+          </span>
+          <span class="st-row-v" id="st-lang-val">跟随系统</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
       </div>
 
       <p class="st-group">通用设置</p>
@@ -567,6 +590,51 @@ const SETTINGS_HTML = (aboutList) => `
     </div>
   </section>
 
+  <section class="st-page" id="st-lang" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-lang-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">语言</h2>
+    </header>
+    <div class="st-body">
+      <div class="st-card">
+        <button type="button" class="st-row st-lang-row" data-lang="follow">
+          <span class="st-row-t">跟随系统</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="zh-CN">
+          <span class="st-row-t">简体中文</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="zh-TW">
+          <span class="st-row-t">繁體中文</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="en">
+          <span class="st-row-t">English</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="ja">
+          <span class="st-row-t">日本語</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
   <section class="st-page" id="st-about" hidden>
     <header class="st-bar">
       <button type="button" class="st-back" id="st-about-back" aria-label="返回">
@@ -657,6 +725,10 @@ const SETTINGS_JS = `
   var root = document.documentElement;
   var mq = window.matchMedia("(prefers-color-scheme: dark)");
   var state = { follow: true, dark: false };
+  function tr(key, vars) {
+    var w = window.__wowI18n;
+    return w ? w.t(key, vars) : key;
+  }
 
   try {
     var raw = localStorage.getItem(KEY);
@@ -702,7 +774,7 @@ const SETTINGS_JS = `
         segs[i].getAttribute("data-mode") === mode ? "true" : "false");
     }
     var val = document.getElementById("st-theme-val");
-    if (val) val.textContent = mode === "follow" ? "跟随系统" : (mode === "dark" ? "深色" : "浅色");
+    if (val) val.textContent = mode === "follow" ? tr("follow_system") : (mode === "dark" ? tr("dark") : tr("light"));
   }
   /* 深浅切换后重新取色：系统色板浅色用 600、深色用 200 那档，
      只取一次会停在启动时的那一档。跟在 syncBars 后面，原生才知道新深浅。 */
@@ -739,6 +811,7 @@ const SETTINGS_JS = `
   var layer = document.getElementById("st-layer");
   var pageMain = document.getElementById("st-main");
   var pageTheme = document.getElementById("st-theme");
+  var pageLang = document.getElementById("st-lang");
   var pageAbout = document.getElementById("st-about");
   var pageSupport = document.getElementById("st-support");
   var steps = [];
@@ -746,9 +819,11 @@ const SETTINGS_JS = `
   function showPage(name) {
     pageMain.hidden = name !== "main";
     pageTheme.hidden = name !== "theme";
+    pageLang.hidden = name !== "lang";
     pageAbout.hidden = name !== "about";
     pageSupport.hidden = name !== "support";
     layer.scrollTop = 0;
+    if (name === "lang") renderLang();
     render();
   }
   function openLayer() {
@@ -802,6 +877,12 @@ const SETTINGS_JS = `
   document.getElementById("st-go-theme").addEventListener("click", function () {
     push("theme");
   });
+  document.getElementById("st-lang-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
+  document.getElementById("st-go-lang").addEventListener("click", function () {
+    push("lang");
+  });
   document.getElementById("st-go-about").addEventListener("click", function () {
     push("about");
   });
@@ -839,10 +920,10 @@ const SETTINGS_JS = `
         document.body.appendChild(a);
         a.click();
         a.remove();
-        toast("已下载收款码图片");
+        toast(tr("toast_qr_saved"));
         return;
       }
-      toast(r || "保存失败");
+      toast(r || tr("toast_save_fail"));
     });
   }
 
@@ -863,6 +944,39 @@ const SETTINGS_JS = `
       apply();
     });
   }
+
+  /* 语言：偏好存本机，跟随系统时问原生拿系统语言。
+     i18n 运行时在页面头部，window.__wowI18n 一定已就绪。 */
+  var LANG_LABELS = {
+    follow: "跟随系统", "zh-CN": "简体中文", "zh-TW": "繁體中文", en: "English", ja: "日本語"
+  };
+  function i18n() { return window.__wowI18n; }
+  function renderLang() {
+    if (!i18n()) return;
+    var p = i18n().pref();
+    var rows = document.querySelectorAll("#st-lang .st-lang-row");
+    for (var i = 0; i < rows.length; i++) {
+      var on = rows[i].getAttribute("data-lang") === p;
+      rows[i].classList.toggle("is-on", on);
+      rows[i].setAttribute("aria-checked", on ? "true" : "false");
+    }
+    var val = document.getElementById("st-lang-val");
+    if (val) val.textContent = LANG_LABELS[p] || p;
+  }
+  var langBox = document.getElementById("st-lang");
+  if (langBox) {
+    langBox.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest(".st-lang-row") : null;
+      if (!b) return;
+      var p = b.getAttribute("data-lang");
+      if (!p || !i18n()) return;
+      /* 先落偏好（apply 内部会 setPref 并重载），再按新偏好重绘勾选，
+         这样在重载前的这一帧里选中态也是对的。 */
+      i18n().apply(p);
+      renderLang();
+    });
+  }
+  renderLang();
 
   /* 缓存 */
   var cacheVal = document.getElementById("st-cache-val");
@@ -904,11 +1018,11 @@ const SETTINGS_JS = `
   document.getElementById("st-clear").addEventListener("click", function () {
     if (clearing) return;
     clearing = true;
-    if (cacheVal) cacheVal.textContent = "清理中";
+    if (cacheVal) cacheVal.textContent = tr("toast_cleaning");
     var done = function (freed) {
       clearing = false;
       refreshCache();
-      toast(freed > 0 ? "已清理 " + fmtBytes(freed) : "没有需要清理的缓存");
+      toast(freed > 0 ? tr("toast_cleaned", { n: fmtBytes(freed) }) : tr("toast_no_cache"));
     };
     var freed = native("clearCache");
     if (freed !== null && freed !== undefined) {
@@ -951,8 +1065,8 @@ const SETTINGS_JS = `
     setSw(notifSw, notifOn);
     if (notifS) {
       notifS.textContent = notifOn
-        ? "画质提升时在通知栏显示进度"
-        : "未开启，画质提升通知将不可见";
+        ? tr("notif_on")
+        : tr("notif_off");
     }
   }
   function askNotif(on) {
@@ -965,18 +1079,18 @@ const SETTINGS_JS = `
     notifRow.addEventListener("click", function () {
       var want = !notifOn;
       var r = askNotif(want);
-      if (r === "unsupported") { toast("桌面版没有通知栏"); return; }
+      if (r === "unsupported") { toast(tr("toast_notif_desktop")); return; }
       if (r === "denied") {
         notifOn = false;
         try { localStorage.setItem(NKEY, "0"); } catch (e) {}
         renderNotif();
-        toast("没有通知权限，请在系统设置里允许通知");
+        toast(tr("toast_no_notif_perm"));
         return;
       }
       notifOn = want;
       try { localStorage.setItem(NKEY, want ? "1" : "0"); } catch (e) {}
       renderNotif();
-      if (want) toast("已开启，增强时会显示进度");
+      if (want) toast(tr("toast_notif_on"));
     });
   }
   renderNotif();
@@ -1000,11 +1114,11 @@ const SETTINGS_JS = `
     keepRow.addEventListener("click", function () {
       var want = !keepOn;
       var r = native("setKeepAwake", want);
-      if (r === null) { toast("桌面版不会锁屏休眠，不需要这一项"); return; }
+      if (r === null) { toast(tr("toast_keep_desktop")); return; }
       keepOn = want;
       try { localStorage.setItem(KKEY, want ? "1" : "0"); } catch (e) {}
       renderKeep();
-      if (want) toast("已开启，锁屏后继续跑");
+      if (want) toast(tr("toast_keep_on"));
     });
   }
   renderKeep();
@@ -1023,21 +1137,21 @@ const SETTINGS_JS = `
     var d = null;
     try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
     var custom = !!(d && d.custom);
-    if (dirS) dirS.textContent = d && d.label ? d.label : "下载/Wow画质提升";
+    if (dirS) dirS.textContent = d && d.label ? d.label : tr("save_dir_default");
     if (dirReset) dirReset.hidden = !custom;
   }
   if (dirRow) {
     dirRow.addEventListener("click", function () {
       var r = native("pickSaveDir");
-      if (r === null) { toast("桌面版请用系统保存对话框选目录"); return; }
-      if (String(r) !== "opened") toast(String(r || "打不开目录选择器"));
+      if (r === null) { toast(tr("toast_dir_desktop")); return; }
+      if (String(r) !== "opened") toast(String(r || tr("toast_dir_fail")));
     });
   }
   if (dirReset) {
     dirReset.addEventListener("click", function () {
       native("resetSaveDir");
       refreshDir();
-      toast("已恢复默认保存目录");
+      toast(tr("toast_dir_restored"));
     });
   }
   refreshDir();
@@ -1051,8 +1165,8 @@ const SETTINGS_JS = `
       var extra = "";
       try { extra = window.__wowPerf ? window.__wowPerf() : ""; } catch (e) {}
       var r = native("exportLog", extra);
-      if (r === null) { toast("桌面版不支持导出日志"); return; }
-      toast("正在导出日志…");
+      if (r === null) { toast(tr("toast_log_desktop")); return; }
+      toast(tr("toast_log_exporting"));
     });
   }
 
@@ -1064,7 +1178,7 @@ const SETTINGS_JS = `
     ghRow.addEventListener("click", function () {
       var r = native("openUrl", GH_URL);
       if (r === null) { window.open(GH_URL, "_blank"); return; }
-      if (String(r) !== "ok") toast(String(r || "打不开浏览器"));
+      if (String(r) !== "ok") toast(String(r || tr("toast_open_fail")));
     });
   }
 
@@ -1097,8 +1211,8 @@ const SETTINGS_JS = `
     var h = document.getElementById("st-dlg-title");
     var p = document.getElementById("st-dlg-p");
     var n = document.getElementById("st-dlg-n");
-    if (h) h.textContent = "发现新版本 v" + (d.versionName || "");
-    if (p) p.textContent = "当前 v" + (d.currentName || appVer) + "，下载完自动打开安装器";
+    if (h) h.textContent = tr("dlg_found", { v: d.versionName || "" });
+    if (p) p.textContent = tr("dlg_current", { v: d.currentName || appVer });
     if (n) n.textContent = d.notes || "";
     /* 弹窗占一层历史，安卓返回键先关弹窗，不会直接退出页面 */
     if (!dlgPushed) {
@@ -1124,19 +1238,19 @@ const SETTINGS_JS = `
       autoChecking = false;
       updating = false;
       if (!d.hasUpdate) {
-        if (upVal) upVal.textContent = "已是最新 v" + (d.currentName || appVer);
-        if (!auto) toast("已是最新版本 v" + (d.currentName || appVer));
+        if (upVal) upVal.textContent = tr("update_latest_v", { v: d.currentName || appVer });
+        if (!auto) toast(tr("update_latest_toast", { v: d.currentName || appVer }));
         /* 已经是最新了。之前下的包、或者下到一半的残包，留着纯占地方，
            这里让原生把 cache/update 清掉；装完新版后的第一次启动就走这条路。 */
         native("cleanUpdate");
         return;
       }
-      if (upVal) upVal.textContent = "可更新 v" + d.versionName;
+      if (upVal) upVal.textContent = tr("update_found_short", { v: d.versionName });
       pending = d;
       /* 手动点检查：只把结果写在行尾，等用户再点一次才下载，不弹窗也不占屏。
          启动时的自动检查才弹「稍后安装 / 立刻安装」，那时用户没在等结果。 */
       if (auto) showDlg(d);
-      else toast("发现 v" + d.versionName + "，再点一次开始下载");
+      else toast(tr("update_found", { v: d.versionName }));
       return;
     }
     if (ev.type === "progress") {
@@ -1145,7 +1259,7 @@ const SETTINGS_JS = `
       return;
     }
     if (ev.type === "downloaded") {
-      if (upVal) upVal.textContent = "正在安装 v" + (d.versionName || installVer) + "…";
+      if (upVal) upVal.textContent = tr("update_installing", { v: d.versionName || installVer });
       /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位 */
       setTimeout(function () {
         updating = false;
@@ -1161,9 +1275,9 @@ const SETTINGS_JS = `
       /* 自动检查失败不弹提示（多半只是没网），手动点才提示；
          检查阶段的报错一律指向网络，native 的原始信息不必外露 */
       if (!quiet) {
-        if (d.where === "check") toast("检查失败，请检查网络连接");
-        else if (d.where === "install") toast("安装失败：" + (d.message || "请稍后再试"));
-        else toast("下载失败：" + (d.message || "请检查网络连接"));
+        if (d.where === "check") toast(tr("update_check_fail"));
+        else if (d.where === "install") toast(tr("update_install_fail", { msg: d.message || tr("update_retry") }));
+        else toast(tr("update_dl_fail", { msg: d.message || tr("update_check_fail") }));
       }
     }
   };
@@ -1182,7 +1296,7 @@ const SETTINGS_JS = `
     } catch (e) {
       updating = false;
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
-      toast("下载失败：无法调用下载");
+      toast(tr("update_dl_nocall"));
     }
   }
 
@@ -1196,7 +1310,7 @@ const SETTINGS_JS = `
   if (laterBtn) {
     laterBtn.addEventListener("click", function () {
       hideDlg(true);
-      if (pending && upVal) upVal.textContent = "可更新 v" + pending.versionName;
+      if (pending && upVal) upVal.textContent = tr("update_found_short", { v: pending.versionName });
     });
   }
   if (nowBtn) {
@@ -1209,20 +1323,20 @@ const SETTINGS_JS = `
 
   if (upRow) {
     upRow.addEventListener("click", function () {
-      if (updating) { toast("正在更新，请稍候"); return; }
-      if (!canUpdate) { toast("桌面版请重新下载完整安装包"); return; }
+      if (updating) { toast(tr("update_busy")); return; }
+      if (!canUpdate) { toast(tr("update_desktop")); return; }
       /* 已经查到新版：这一次点击才开始下载，下载进度仍然显示在行尾 */
       if (pending) { startDownload(pending); return; }
-      if (navigator.onLine === false) { toast("检查失败，请检查网络连接"); return; }
+      if (navigator.onLine === false) { toast(tr("update_check_fail")); return; }
       autoChecking = false;
       updating = true;
-      if (upVal) upVal.textContent = "检查中…";
+      if (upVal) upVal.textContent = tr("update_checking");
       try {
         window.WowNative.checkUpdate();
       } catch (e) {
         updating = false;
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
-        toast("检查失败，请检查网络连接");
+        toast(tr("update_check_fail"));
       }
     });
   }
@@ -1256,7 +1370,7 @@ const SETTINGS_JS = `
       if (!t.supported) {
         toneOn = false;
         if (toneSw) toneSw.setAttribute("aria-disabled", "true");
-        if (toneS) toneS.textContent = "当前系统版本不支持自动取色";
+        if (toneS) toneS.textContent = tr("dynamic_unsupported");
       }
     } catch (e) {}
   }
@@ -1273,8 +1387,8 @@ const SETTINGS_JS = `
     toneSw.addEventListener("click", function () {
       var want = !toneOn;
       var r = native("setDynamicColor", want);
-      if (r === null) { toast("桌面版跟随系统配色"); return; }
-      if (r === "unsupported") { toast("系统版本较低，暂不支持自动取色"); return; }
+      if (r === null) { toast(tr("tone_desktop")); return; }
+      if (r === "unsupported") { toast(tr("tone_low")); return; }
       toneOn = want;
       applyAccent(String(r));
       renderTone();
@@ -1299,6 +1413,13 @@ const SETTINGS_JS = `
 `;
 
 /* 4. 组装页面 */
+function buildI18nScript() {
+  const rt = fs.readFileSync(path.join(HERE, "i18n-runtime.js"), "utf8");
+  return rt
+    .replace("__I18N_DICT__", JSON.stringify(I18N))
+    .replace("__I18N_ALIAS__", JSON.stringify(LANG_ALIAS));
+}
+
 function page() {
   const css = toolCss();
   const bundle = toolMarkup();
@@ -1309,6 +1430,7 @@ function page() {
     '<div class="tool-root" id="tool-upscale">\n' + GEAR
   );
   must(markup !== body, "工具容器标记变了，设置齿轮插不进去");
+  const i18nScript = buildI18nScript();
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -1317,6 +1439,7 @@ function page() {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>画质提升</title>
+<script>${i18nScript}</script>
 <style>
 /* 站点主题变量（只保留工具页用到的几个） */
 :root {
@@ -1367,15 +1490,14 @@ body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
-/* 安全区：刘海与手势条。应用里没有站点壁纸，容器让工具本体在屏幕上垂直居中：
-   内容比屏幕矮时上下留白平均，撑满或超出时照常滚动。 */
+/* 安全区：刘海与手势条。工具本体靠上排布，顶部留一小段空白即可。 */
 #app {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   align-items: center;
   min-height: 100vh;
-  padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px
            calc(env(safe-area-inset-bottom, 0px) + 18px);
 }
 /* 卡片底板在应用里不需要：站点那块实底是为了压住壁纸，应用底色是纯色。
@@ -1383,8 +1505,8 @@ body {
    选择器带 #app 是为了压过下面从 site.css 截过来的 .tool-root。 */
 #app .tool-root {
   width: 100%;
-  margin: auto 0;
-  padding: 56px 4px 6px;
+  margin: 0;
+  padding: 24px 4px 6px;
   background: none;
   border: 0;
   border-radius: 0;
@@ -1429,7 +1551,9 @@ function main() {
   fs.mkdirSync(up, { recursive: true });
   fs.writeFileSync(path.join(up, "index.html"), page(), "utf8");
 
-  fs.copyFileSync(path.join(PUBLIC, "tools.js"), path.join(OUT, "tools.js"));
+  /* tools.js 站点版保持中文，应用包里的副本换成多语言 t() 调用。 */
+  const toolsSrc = fs.readFileSync(path.join(PUBLIC, "tools.js"), "utf8");
+  fs.writeFileSync(path.join(OUT, "tools.js"), localizeTools(toolsSrc), "utf8");
   fs.copyFileSync(path.join(PUBLIC, "tools", "upscale", "upscalejs.es.js"),
     path.join(up, "upscalejs.es.js"));
   copyDir(path.join(PUBLIC, "tools", "upscale", "js"), path.join(up, "js"));

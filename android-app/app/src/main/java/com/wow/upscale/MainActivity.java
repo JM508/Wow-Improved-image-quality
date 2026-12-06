@@ -838,6 +838,20 @@ public class MainActivity extends Activity {
           & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    /* 系统语言标签（zh-CN / zh-TW / en / ja …），给设置里的「跟随系统」用。
+       Locale 在 API 17+ 都有 toLanguageTag；老设备退回 language + country 拼。 */
+    @JavascriptInterface
+    public String getSystemLang() {
+      try {
+        java.util.Locale loc = getResources().getConfiguration().locale;
+        if (loc == null) loc = java.util.Locale.getDefault();
+        String tag = loc.toLanguageTag();
+        return tag == null ? "zh-CN" : tag;
+      } catch (Throwable e) {
+        return "zh-CN";
+      }
+    }
+
     /* 返回本次清掉的字节数。WebView.clearCache 只能在 UI 线程调，
        所以下派到主线程再等它一下；JS 跑在 WebView 的脚本线程，不会卡界面。
        只清缓存目录和 HTTP/代码缓存，localStorage 里的设置项与页面历史都留下。 */
