@@ -96,6 +96,8 @@ const I18N = {
     t_no_canvas: "画布不可用",
     t_packing: "正在打包图片…",
     t_pack_fail: "打包失败，换一张图再试",
+    t_input_enc: "输入图片编码失败",
+    t_input_read: "输入图片读取失败",
     t_done: "完成，可以保存了",
     t_notif_title: "画质提升",
 
@@ -229,6 +231,8 @@ const I18N = {
     t_no_canvas: "畫布無法使用",
     t_packing: "正在打包圖片…",
     t_pack_fail: "打包失敗，換一張圖再試",
+    t_input_enc: "輸入圖片編碼失敗",
+    t_input_read: "輸入圖片讀取失敗",
     t_done: "完成，可以儲存了",
     t_notif_title: "畫質提升",
 
@@ -362,6 +366,8 @@ const I18N = {
     t_no_canvas: "Canvas unavailable",
     t_packing: "Packing the image…",
     t_pack_fail: "Packing failed — try another image",
+    t_input_enc: "Failed to encode the input image",
+    t_input_read: "Failed to read the input image",
     t_done: "Done — ready to save",
     t_notif_title: "Image Upscaler",
 
@@ -495,6 +501,8 @@ const I18N = {
     t_no_canvas: "キャンバスを利用できません",
     t_packing: "画像をまとめています…",
     t_pack_fail: "まとめに失敗しました — 別の画像を試してください",
+    t_input_enc: "入力画像のエンコードに失敗しました",
+    t_input_read: "入力画像の読み込みに失敗しました",
     t_done: "完了 — 保存できます",
     t_notif_title: "画質アップ",
 

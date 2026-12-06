@@ -56,6 +56,7 @@ import androidx.webkit.WebViewFeature;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -63,6 +64,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -77,6 +79,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -500,6 +503,227 @@ public class MainActivity extends Activity {
   }
 
   class Bridge {
+    /* ── 原生 ncnn 超分通道 ───────────────────────────────
+       WebView 里的 wasm 推理是单线程 CPU，太慢。这里照 Pixiv-Shaft 的做法：
+       jniLibs 里的 realsr/realcugan 可执行文件（实为 ELF 程序，Vulkan GPU 跑
+       ncnn）用 ProcessBuilder 起进程，stdout 解析进度，结果 PNG 以 data URL
+       回传。页面检测不到这两个方法时走原 wasm 路径，网页版不受影响。
+       Android 10+ 禁止执行 data 目录文件，所以可执行文件必须走 jniLibs
+       （useLegacyPackaging true）解包到 nativeLibraryDir，那边不受限。 */
+
+    private volatile boolean ncnnBusy = false;
+    private String ncnnResultJson = null;
+
+    /* 异步启动：立刻返回，进度走 window.__wowNcnnProgress，完成走 __wowNcnnDone。
+       完成后页面调 ncnnResult() 取一次结果（取走即复位）。 */
+    @JavascriptInterface
+    public String ncnnStart(final String dataUrl, final String model, final int scale) {
+      if (ncnnBusy) return "busy";
+      if (dataUrl == null || dataUrl.length() < 32
+          || (!"RealESRGAN".equals(model) && !"RealCUGAN".equals(model))
+          || scale < 2 || scale > 4) return "bad_args";
+      ncnnBusy = true;
+      final String du = dataUrl;
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          runNcnn(du, model, scale);
+        }
+      }).start();
+      return "started";
+    }
+
+    @JavascriptInterface
+    public synchronized String ncnnResult() {
+      String s = ncnnResultJson;
+      ncnnResultJson = null;
+      ncnnBusy = false;
+      return s;
+    }
+
+    private void ncnnPush(final String jsExpr) {
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          if (web != null) web.evaluateJavascript(jsExpr, null);
+        }
+      });
+    }
+
+    private void runNcnn(String dataUrl, String model, int scale) {
+      File inFile = null, outFile = null;
+      try {
+        boolean realsr = "RealESRGAN".equals(model);
+
+        /* 1. 输入 PNG 落盘（页面传 data URL） */
+        String b64 = dataUrl;
+        int comma = b64.indexOf(',');
+        if (comma >= 0) b64 = b64.substring(comma + 1);
+        File dir = new File(getCacheDir(), "ncnn");
+        dir.mkdirs();
+        inFile = new File(dir, "in.png");
+        FileOutputStream fo = new FileOutputStream(inFile);
+        fo.write(Base64.decode(b64, Base64.DEFAULT));
+        fo.close();
+        b64 = null;
+
+        /* 2. 模型从 assets 解到 filesDir（只解一次）。目录名有讲究：
+           realcugan 二进制要求路径含 "models-pro"（据此定 prepadding），
+           realsr（shaft 定制版）认 "models-Real-ESRGANv3-anime"，
+           与 Pixiv-Shaft 的 extractDir 命名一致，否则报 unknown model dir type。
+           realsr 只带 x2：4× = x2 连跑两遍，省一份 x4 模型。 */
+        File modelDir = new File(getFilesDir(),
+            "ncnn-models/" + (realsr ? "models-Real-ESRGANv3-anime" : "models-pro"));
+        String[] names = realsr
+            ? new String[]{"x2.bin", "x2.param"}
+            : new String[]{"up2x-no-denoise.bin", "up2x-no-denoise.param"};
+        boolean missing = false;
+        for (String n : names) {
+          File f = new File(modelDir, n);
+          if (!f.exists() || f.length() == 0) missing = true;
+        }
+        if (missing) {
+          modelDir.mkdirs();
+          for (String n : names) {
+            InputStream is = getAssets().open("models/upscale/" + n);
+            FileOutputStream mo = new FileOutputStream(new File(modelDir, n));
+            byte[] buf = new byte[16 * 1024];
+            int n2;
+            while ((n2 = is.read(buf)) > 0) mo.write(buf, 0, n2);
+            mo.close();
+            is.close();
+          }
+        }
+
+        /* 3. 起进程。tile 64 与 Pixiv-Shaft 一致（省内存、缓存友好）；
+           -g 0 自动选 GPU，设备无 Vulkan 时 ncnn 自己回落 CPU。
+           realsr 每遍固定 -s 2，scale=4 就连跑两遍（中转盘临时文件）。 */
+        String nativeDir = getApplicationInfo().nativeLibraryDir;
+        File exe = new File(nativeDir, realsr ? "librealsr_ncnn.so" : "librealcugan_ncnn.so");
+        outFile = new File(dir, "out.png");
+        if (outFile.exists()) outFile.delete();
+
+        /* 4. 进度：realsr 逐块打百分比，realcugan 打 TILE n。
+           总块数按输入尺寸估算（CUGAN -c 1 是 5 遍 stage0+stage2）。 */
+        int passes = realsr ? scale / 2 : 1;
+        android.graphics.BitmapFactory.Options opt = new android.graphics.BitmapFactory.Options();
+        opt.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(inFile.getAbsolutePath(), opt);
+        int total = 0;
+        if (opt.outWidth > 0 && opt.outHeight > 0) {
+          int tw = (opt.outWidth + 63) / 64;
+          int th = (opt.outHeight + 63) / 64;
+          total = tw * th * (realsr ? passes : passes * 5);
+        }
+        BufferedReader br = null;
+        int exit = -1;
+        File curIn = inFile;
+        int tiles = 0;
+        /* 非 progress 行存进错误缓冲，失败时能拿到真实报错 */
+        java.util.ArrayDeque<String> errLines = new java.util.ArrayDeque<>();
+        for (int pass = 0; pass < passes; pass++) {
+          boolean last = pass == passes - 1;
+          File stepOut = last ? outFile : new File(dir, "mid" + pass + ".png");
+          if (stepOut.exists()) stepOut.delete();
+
+          ArrayList<String> args = new ArrayList<>();
+          args.add(exe.getAbsolutePath());
+          args.add("-i"); args.add(curIn.getAbsolutePath());
+          args.add("-o"); args.add(stepOut.getAbsolutePath());
+          args.add("-m"); args.add(modelDir.getAbsolutePath());
+          args.add("-t"); args.add("64");
+          args.add("-g"); args.add("0");
+          if (realsr) {
+            args.add("-s"); args.add("2");
+          } else {
+            args.add("-s"); args.add("2");
+            args.add("-n"); args.add("0");
+          }
+
+          ProcessBuilder pb = new ProcessBuilder(args);
+          pb.environment().put("LD_LIBRARY_PATH", nativeDir);
+          pb.redirectErrorStream(true);
+          Process proc = pb.start();
+          int lastPct = -1;
+          if (br != null) br.close();
+          br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
+          String line;
+          while ((line = br.readLine()) != null) {
+            int pct = -1;
+            int ti = line.indexOf("TILE ");
+            if (ti >= 0 && total > 0) {              tiles++;
+              pct = Math.min(99, tiles * 100 / total);
+            } else {
+              int pi = line.indexOf('%');
+              if (pi > 0) {
+                tiles++;
+                int s2 = pi - 1;
+                while (s2 >= 0 && (Character.isDigit(line.charAt(s2)) || line.charAt(s2) == '.')) s2--;
+                String num = line.substring(s2 + 1, pi).trim();
+                try {
+                  int lp = (int) Math.min(99, Math.max(0, Float.parseFloat(num)));
+                  pct = Math.min(99, tiles * 100 / Math.max(1, total));
+                  if (pct < lp) pct = lp;
+                } catch (NumberFormatException ignore) { }
+              }
+            }
+            if (pct < 0) {
+              if (errLines.size() >= 20) errLines.pollFirst();
+              errLines.addLast(line);
+            }
+            if (pct >= 0 && pct != lastPct) {
+              lastPct = pct;
+              ncnnPush("window.__wowNcnnProgress&&window.__wowNcnnProgress(" + pct + ")");
+            }
+          }
+          exit = proc.waitFor();
+          if (exit != 0) break;
+          curIn = stepOut;
+        }
+
+        /* 5. 结果：PNG → data URL 交回页面（页面调 ncnnResult 取） */
+        JSONObject o = new JSONObject();
+        if (exit == 0 && outFile.exists() && outFile.length() > 0) {
+          ByteArrayOutputStream bos = new ByteArrayOutputStream();
+          FileInputStream fi = new FileInputStream(outFile);
+          byte[] buf = new byte[16 * 1024];
+          int n3;
+          while ((n3 = fi.read(buf)) > 0) bos.write(buf, 0, n3);
+          fi.close();
+          o.put("ok", true);
+          o.put("data", "data:image/png;base64,"
+              + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
+        } else {
+          StringBuilder eb = new StringBuilder("ncnn exit=" + exit);
+          for (String el : errLines) eb.append(" | ").append(el);
+          o.put("ok", false);
+          o.put("error", eb.toString().substring(0, Math.min(eb.length(), 600)));
+        }
+        ncnnResultJson = o.toString();
+        ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
+      } catch (Throwable e) {
+        try {
+          JSONObject o = new JSONObject();
+          o.put("ok", false);
+          o.put("error", e.getMessage() == null ? "ncnn throw" : e.getMessage());
+          ncnnResultJson = o.toString();
+        } catch (Throwable ignore) {
+          ncnnResultJson = "{\"ok\":false,\"error\":\"ncnn throw\"}";
+        }
+        ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
+      } finally {
+        if (inFile != null) inFile.delete();
+        if (outFile != null) outFile.delete();
+        File d2 = (inFile != null) ? inFile.getParentFile() : null;
+        File[] leftovers = (d2 != null) ? d2.listFiles() : null;
+        if (leftovers != null) {
+          for (File f : leftovers) {
+            if (f.getName().startsWith("mid")) f.delete();
+          }
+        }
+      }
+    }
+
     @JavascriptInterface
     public void saveDataUrl(final String dataUrl, final String name) {
       new Thread(new Runnable() {

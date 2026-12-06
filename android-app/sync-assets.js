@@ -23,6 +23,14 @@ fs.rmSync(DEST, { recursive: true, force: true });
 fs.mkdirSync(DEST, { recursive: true });
 fs.cpSync(SRC, DEST, { recursive: true });
 
+/* 原生 ncnn 通道的模型源（realsr x2 / cugan up2x-no-denoise）。
+   页面包里没有，单独从 native-models 拷进去，避免每次同步 assets 都丢。 */
+const NATIVE_MODELS = path.join(HERE, "native-models");
+if (fs.existsSync(NATIVE_MODELS)) {
+  fs.cpSync(NATIVE_MODELS, path.join(DEST, "models", "upscale"), { recursive: true });
+  console.log("原生模型已并入 assets/models/upscale");
+}
+
 let bytes = 0;
 (function walk(d) {
   for (const e of fs.readdirSync(d, { withFileTypes: true })) {

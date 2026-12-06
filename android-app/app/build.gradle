@@ -42,8 +42,10 @@ android {
   }
 
   packagingOptions {
-    /* 模型与 wasm 已经是压缩过的格式，aapt 再压一遍没意义还慢 */
-    jniLibs { useLegacyPackaging false }
+    /* 可执行文件（realsr/cugan）必须解包到 nativeLibraryDir 才能被 ProcessBuilder
+       直接 exec（Android 10+ 禁止执行 data 目录下的文件，jniLibs 不受限）；
+       关掉 useLegacyPackaging 的话 .so 不落盘，就跑不了了 */
+    jniLibs { useLegacyPackaging true }
   }
 }
 

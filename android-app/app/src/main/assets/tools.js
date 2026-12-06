@@ -361,8 +361,9 @@
       state.inH = bmp.height;
       showPreview(file);
       /* 选好图就开始后台下运行环境与模型：等读说明、调模型的时间一并下完，
-         点「开始提升画质」时就不用再干等十几 MB。失败无妨，run() 里还会再要一次。 */
-      warmModel(pickModel());
+         点「开始提升画质」时就不用再干等十几 MB。失败无妨，run() 里还会再要一次。
+         原生通道不走 wasm 运行时，模型在 APK 里，不用下载。 */
+      if (!nativeReady()) warmModel(pickModel());
       if (fileInfo) fileInfo.textContent = bmp.width + " × " + bmp.height + " · " + humanSize(file.size);
       if (runBtn) runBtn.disabled = false;
       say(window.__wowI18n.t("t_ready_pick") + estimateText(pickModel(), bmp.width, bmp.height));
@@ -406,12 +407,140 @@
     });
   }
 
+  /* ── 原生通道（安卓版）──────────────────────────────────
+     安卓壳里有原生 ncnn 推理（Vulkan GPU，参考 Pixiv-Shaft 的实现），
+     比 wasm 单线程 CPU 快一个量级。检测到原生桥就整条走原生，
+     检测不到（网页版 / 老安装包）原样走下面的 wasm 链路。 */
+  function nativeReady() {
+    return !!(window.WowNative
+      && typeof window.WowNative.ncnnStart === "function"
+      && typeof window.WowNative.ncnnResult === "function");
+  }
+
+  /* 输入位图编码成 PNG data URL 交给原生进程 */
+  function bitmapToPngDataUrl(bmp) {
+    var c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return new Promise(function (resolve, reject) {
+      if (c.toBlob) {
+        c.toBlob(function (b) {
+          if (!b) { reject(new Error("t_input_enc")); return; }
+          var fr = new FileReader();
+          fr.onload = function () { resolve(String(fr.result)); };
+          fr.onerror = function () { reject(new Error("t_input_read")); };
+          fr.readAsDataURL(b);
+        }, "image/png");
+      } else {
+        resolve(c.toDataURL("image/png"));
+      }
+    });
+  }
+
+  /* 原生推理：进度经 window.__wowNcnnProgress 推回，完成取 ncnnResult */
+  function runNative() {
+    var model = pickModel();
+    var f = FACTOR[model];
+    state.busy = true;
+    if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
+    progress(0, true);
+    tip("");
+
+    var out = null;
+    var tStart = 0;
+
+    Promise.resolve(state.bitmap)
+      .then(function (input) {
+        say(window.__wowI18n ? window.__wowI18n.t("t_env_prep") : "准备中…");
+        return bitmapToPngDataUrl(input);
+      })
+      .then(function (dataUrl) {
+        tStart = Date.now();
+        notify(0);
+        busy(true);
+        var timer = setInterval(function () {
+          if (!tStart) return;
+          var spent = Math.round((Date.now() - tStart) / 1000);
+          var p = state.progress || 0;
+          var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
+          say(window.__wowI18n.t("t_computing", { p: p, s: spent })
+            + (left > 0 ? window.__wowI18n.t("t_eta", { n: left }) : ""));
+        }, 1000);
+        state.timer = timer;
+        return new Promise(function (resolve, reject) {
+          window.__wowNcnnProgress = function (pct) {
+            var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+            state.progress = p;
+            progress(p, true);
+            say(window.__wowI18n.t("t_computing_pct", { p: p }));
+            notify(p);
+          };
+          window.__wowNcnnDone = function () {
+            var r = null;
+            try { r = JSON.parse(window.WowNative.ncnnResult()); } catch (e) { }
+            if (!r || !r.ok) {
+              reject(new Error((r && r.error) || "native fail"));
+              return;
+            }
+            fetch(r.data).then(function (res) { return res.blob(); })
+              .then(function (b) { return createImageBitmap(b); })
+              .then(resolve, reject);
+          };
+          var st = window.WowNative.ncnnStart(dataUrl, model, f);
+          if (st !== "started") reject(new Error("native " + st));
+        });
+      })
+      .then(function (result) {
+        out = result;
+        stopTimer();
+        busy(false);
+        var cw = Math.max(1, Math.round(state.inW * f));
+        var ch = Math.max(1, Math.round(state.inH * f));
+        if (tStart) {
+          state.lastMs = Date.now() - tStart;
+          state.lastTiles = 0;
+          state.lastModel = model;
+          state.lastSize = state.inW + "x" + state.inH;
+          /* 安卓版可以在通知栏挂进度，算完把通知收掉 */
+          if (window.WowNative && typeof window.WowNative.notifyProgress === "function") {
+            try { window.WowNative.notifyProgress(-1, ""); } catch (e) { }
+          }
+        }
+        draw(result, cw, ch);
+        if (dimsEl) {
+          dimsEl.textContent = state.inW + " × " + state.inH + " → " + cw + " × " + ch
+            + window.__wowI18n.t("t_times", { n: f });
+        }
+        progress(100, true);
+        state.busy = false;
+        if (runBtn) { runBtn.disabled = false; runBtn.classList.remove("is-busy"); }
+        try { if (out) out.close(); } catch (e) { }
+        out = null;
+      })
+      .catch(function (err) {
+        stopTimer();
+        busy(false);
+        notify(-1);
+        say(window.__wowI18n.t("t_failed", { msg: (err && err.message) || String(err) }));
+        progress(0, false);
+        state.busy = false;
+        if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
+        try { if (out) out.close(); } catch (e) { }
+      });
+  }
+
   /* ── 主流程 ───────────────────────────────────────────── */
   function run() {
     if (state.busy || !state.bitmap) return;
     /* localhost 也算安全上下文，所以这里只拦真正的 http:// 局域网/域名访问 */
     if (!window.isSecureContext) {
       say(window.__wowI18n.t("t_no_https"));
+      return;
+    }
+    /* 原生桥可用时整条走 GPU 通道，不进下面的 wasm 链路 */
+    if (nativeReady()) {
+      runNative();
       return;
     }
     var model = pickModel();
