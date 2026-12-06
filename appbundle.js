@@ -434,6 +434,10 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
+      </div>
+
+      <p class="st-group">通用</p>
+      <div class="st-card">
         <button type="button" class="st-row" id="st-go-lang">
           <span class="st-row-t is-col">
             <span>语言</span>
@@ -444,10 +448,6 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
-      </div>
-
-      <p class="st-group">通用设置</p>
-      <div class="st-card">
         <div class="st-row" id="st-notif">
           <span class="st-row-t is-col">
             <span>通知栏画质提升进度</span>

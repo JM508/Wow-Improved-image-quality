@@ -16,7 +16,7 @@ const I18N = {
     appearance: "外观",
     theme_appearance: "主题与外观",
     theme_appearance_s: "主题色、动态色彩与深色模式",
-    general: "通用设置",
+    general: "通用",
     notif: "通知栏画质提升进度",
     notif_on: "画质提升时在通知栏显示进度",
     notif_off: "未开启，画质提升通知将不可见",
