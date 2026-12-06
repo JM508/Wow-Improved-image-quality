@@ -8,6 +8,9 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <!-- 设置里的「通知栏画质提升进度」：Android 13 起需要运行时授权 -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- 设置里的「锁屏后保持画质提升」：持 CPU 锁与 WiFi 锁，屏幕熄灭后继续跑完 -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
   <application
       android:allowBackup="true"

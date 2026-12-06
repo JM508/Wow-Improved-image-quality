@@ -18,9 +18,11 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -114,6 +116,7 @@ public class MainActivity extends Activity {
   private static final String PREF = "wow_settings";
   private static final String K_DIR = "save_dir";
   private static final String K_NOTIF = "notify_progress";
+  private static final String K_KEEP = "keep_awake";
   private static final String CH_PROGRESS = "upscale_progress";
   private static final int NID_PROGRESS = 7101;
 
@@ -142,6 +145,10 @@ public class MainActivity extends Activity {
 
   private WebView web;
   private WebViewAssetLoader loader;
+  /* 「锁屏后保持画质提升」用的两个锁：CPU 不睡、WiFi 不降速。
+     屏幕点亮时也能开着，代价是多耗一点电，设置里由用户自己决定。 */
+  private PowerManager.WakeLock wakeLock;
+  private WifiManager.WifiLock wifiLock;
   /* 页面画在自己的底色上，系统栏那一条由这层背景补色，WebView 只占安全区：
      Android 15+ 强制沉浸式，setStatusBarColor 会被系统忽略、页面会顶到状态栏底下，
      滚动时内容从图标后面穿过去，看起来就是「状态栏透明」。 */
@@ -657,6 +664,20 @@ public class MainActivity extends Activity {
         if (nm != null) nm.cancel(NID_PROGRESS);
       } catch (Throwable ignore) {
       }
+    }
+
+    /* 锁屏保活：开关存本机，锁由 Activity 持有，关掉时立刻还回去 */
+    @JavascriptInterface
+    public boolean getKeepAwake() {
+      return prefs().getBoolean(K_KEEP, false);
+    }
+
+    @JavascriptInterface
+    public String setKeepAwake(boolean on) {
+      prefs().edit().putBoolean(K_KEEP, on).apply();
+      applyKeepAwake();
+      if (on) askBatteryExempt();
+      return on ? "on" : "off";
     }
 
     /* pct < 0 表示收掉通知；0 表示开始（不确定进度），1..99 是百分比 */
@@ -1260,6 +1281,8 @@ public class MainActivity extends Activity {
     String dir = prefs().getString(K_DIR, "");
     sb.append("深色模式: ").append(nightMode ? "深色" : "浅色").append('\n');
     sb.append("通知栏进度: ").append(prefs().getBoolean(K_NOTIF, false) ? "开" : "关").append('\n');
+    sb.append("锁屏保活: ").append(prefs().getBoolean(K_KEEP, false) ? "开" : "关")
+        .append(" / 电池优化白名单: ").append(batteryExempt() ? "已加" : "未加").append('\n');
     sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? SAVE_LABEL : treeLabel(Uri.parse(dir))).append('\n');
     sb.append(line);
 
@@ -1429,10 +1452,80 @@ public class MainActivity extends Activity {
     }
   }
 
+  /* 开关开着就一直持锁：屏幕熄灭后 CPU 照转、WiFi 不降频，推理和下载都不会
+     被系统掐断；关掉或应用退出时立刻还回去，不在后台白耗电。 */
+  private void applyKeepAwake() {
+    if (!prefs().getBoolean(K_KEEP, false)) {
+      releaseKeepAwake();
+      return;
+    }
+    try {
+      if (wakeLock == null) {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        if (pm != null) {
+          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wow:upscale:keep");
+          wakeLock.setReferenceCounted(false);
+        }
+      }
+      if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire();
+    } catch (Throwable ignore) {
+    }
+    try {
+      if (wifiLock == null) {
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        if (wm != null) {
+          wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "wow:upscale:wifi");
+          wifiLock.setReferenceCounted(false);
+        }
+      }
+      if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
+    } catch (Throwable ignore) {
+    }
+  }
+
+  private void releaseKeepAwake() {
+    try {
+      if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+    } catch (Throwable ignore) {
+    }
+    try {
+      if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+    } catch (Throwable ignore) {
+    }
+  }
+
+  /* 部分机型的省电策略会顺手清掉后台进程，进白名单能少一层打扰 */
+  private boolean batteryExempt() {
+    if (Build.VERSION.SDK_INT < 23) return true;
+    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+    return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+  }
+
+  private void askBatteryExempt() {
+    if (batteryExempt()) return;
+    runOnUiThread(new Runnable() {
+      @Override
+      public void run() {
+        try {
+          startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+              Uri.parse("package:" + getPackageName())));
+        } catch (Throwable e) {
+          /* 个别 ROM 不认这个弹窗，退到列表页自己勾 */
+          try {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+          } catch (Throwable ignore) {
+          }
+        }
+      }
+    });
+  }
+
   /* 从「安装未知应用」开关页回来：刚才下好的包直接接着装 */
   @Override
   protected void onResume() {
     super.onResume();
+    /* 进程被回收后重建，接着按设置把锁拿回来 */
+    applyKeepAwake();
     if (pendingInstall == null) return;
     File apk = pendingInstall;
     pendingInstall = null;
@@ -1447,6 +1540,7 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    releaseKeepAwake();
     if (web != null) {
       web.loadUrl("about:blank");
       web.destroy();

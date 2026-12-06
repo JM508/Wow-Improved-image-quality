@@ -108,8 +108,13 @@ const SETTINGS_CSS = `
    形状照手机系统设置：浅灰底 + 白卡片 + 灰色分组标题 + 右侧箭头，
    行高 56、分割线从左侧 16px 起。 */
 .tool-root { position: relative; }
+/* 设置按钮钉在屏幕右上角：跟内容高低无关，页面滚动时也不跟着跑；
+   位置让开刘海，孔挖页面底色 */
 .st-gear {
-  position: absolute; top: 8px; right: 8px;
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  right: 12px;
+  z-index: 30;
   display: flex; align-items: center; justify-content: center;
   width: 44px; height: 44px; padding: 0; margin: 0;
   color: var(--secondary, #8e8e93);
@@ -305,6 +310,14 @@ const SETTINGS_HTML = (aboutList) => `
           </span>
           <button type="button" class="st-sw" id="st-sw-notif" role="switch"
                   aria-checked="false" aria-label="通知栏画质提升进度"><span class="st-sw-k"></span></button>
+        </div>
+        <div class="st-row" id="st-keep">
+          <span class="st-row-t is-col">
+            <span>锁屏后保持画质提升</span>
+            <span class="st-row-s" id="st-keep-s">开启后下载时获取 WakeLock 维持网络，并可加入「忽略电池优化」白名单</span>
+          </span>
+          <button type="button" class="st-sw" id="st-sw-keep" role="switch"
+                  aria-checked="false" aria-label="锁屏后保持画质提升"><span class="st-sw-k"></span></button>
         </div>
         <button type="button" class="st-row" id="st-log">
           <span class="st-row-t is-col">
@@ -702,6 +715,34 @@ const SETTINGS_JS = `
   }
   renderNotif();
 
+  /* 锁屏后保持画质提升
+     开关交给原生：开启时持 CPU 锁与 WiFi 锁，屏幕熄灭后页面里的推理和网络
+     都不被系统掐，同时申请一次「忽略电池优化」白名单。桌面版没有这两把锁，
+     点了只说明一句。 */
+  var KKEY = "wow.upscale.keepawake";
+  var keepOn = false;
+  try { keepOn = localStorage.getItem(KKEY) === "1"; } catch (e) {}
+  var nativeKeep = native("getKeepAwake");
+  if (typeof nativeKeep === "boolean") keepOn = nativeKeep;
+  var keepRow = document.getElementById("st-keep");
+  var keepSw = document.getElementById("st-sw-keep");
+
+  function renderKeep() {
+    setSw(keepSw, keepOn);
+  }
+  if (keepRow) {
+    keepRow.addEventListener("click", function () {
+      var want = !keepOn;
+      var r = native("setKeepAwake", want);
+      if (r === null) { toast("桌面版不会锁屏休眠，不需要这一项"); return; }
+      keepOn = want;
+      try { localStorage.setItem(KKEY, want ? "1" : "0"); } catch (e) {}
+      renderKeep();
+      if (want) toast("已开启，锁屏后继续跑");
+    });
+  }
+  renderKeep();
+
   /* 保存目录
      点一下走系统目录选择器；改过之后卡片里多出「恢复默认保存目录」。
      小字显示的就是文件管理里那一层，默认在「下载/Wow画质提升」。 */
@@ -1020,7 +1061,7 @@ body {
 #app .tool-root {
   width: 100%;
   margin: auto 0;
-  padding: 34px 4px 6px;
+  padding: 56px 4px 6px;
   background: none;
   border: 0;
   border-radius: 0;
