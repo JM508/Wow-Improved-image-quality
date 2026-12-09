@@ -168,6 +168,8 @@
       runBtn.disabled = !!on || !state.bitmap;
     }
     if (!on) return;
+    /* 跑起来后「点开始提升画质」这类引导话就撤掉，说明交给环下那行 */
+    say("");
     var name = modelLabel();
     if (progSay) {
       progSay.textContent = window.__wowI18n
@@ -581,7 +583,8 @@
 
     Promise.resolve(state.bitmap)
       .then(function (input) {
-        say(window.__wowI18n ? window.__wowI18n.t("t_env_prep") : "准备中…");
+        /* 运行中的说明统一交给环下那行，状态行留空，不再重复报百分比 */
+        say("");
         return bitmapToPngDataUrl(input);
       })
       .then(function (dataUrl) {
@@ -593,8 +596,7 @@
           var spent = Math.round((Date.now() - tStart) / 1000);
           var p = state.progress || 0;
           var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
-          say(window.__wowI18n.t("t_computing", { p: p, s: spent })
-            + (left > 0 ? window.__wowI18n.t("t_eta", { n: left }) : ""));
+          say("");
         }, 1000);
         state.timer = timer;
         return new Promise(function (resolve, reject) {
@@ -602,7 +604,7 @@
             var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
             state.progress = p;
             progress(p, true);
-            say(window.__wowI18n.t("t_computing_pct", { p: p }));
+            say("");
             notify(p);
           };
           window.__wowNcnnDone = function () {
@@ -721,11 +723,10 @@
           visH = p.h;
           /* 先报下载进度（真实字节），再进计算阶段；两段共用一条进度条，
              所以不会再出现「停在 25% 好几秒」那种一格一格的观感。 */
-          say("正在准备运行环境…");
+          say("");
           return warmModel(model, function (pct) {
-            var v = pct * PRE_PCT;
-            progress(v, true);
-            say(pct >= 1 ? "运行环境已就绪，开始计算…" : "正在准备运行环境… " + Math.round(v) + "%");
+            /* 下载模型也走同一条环，文字留给环下那行，避免百分比出现两遍 */
+            progress(pct * PRE_PCT, true);
           });
         }).then(function () {
           return getUpscaler(model);
@@ -740,8 +741,7 @@
           var spent = Math.round((Date.now() - tStart) / 1000);
           var p = state.progress || 0;
           var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
-          say("正在计算… " + p + "% · 已用 " + spent + " 秒"
-            + (left > 0 ? " · 预计还剩 " + left + " 秒" : ""));
+          say("");
         }, 1000);
         state.timer = timer;
         return up.upscale(capped, {
@@ -752,7 +752,7 @@
             var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
             state.progress = p;
             progress(PRE_PCT + p * (100 - PRE_PCT) / 100, true);
-            say("正在计算… " + p + "%");
+            say("");
             notify(p);
           }
         });
