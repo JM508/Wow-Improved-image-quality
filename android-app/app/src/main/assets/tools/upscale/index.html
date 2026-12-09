@@ -2016,7 +2016,7 @@ html[data-theme="dark"] .tool-fileinfo { color: #8fb8ff; background: rgba(110, 1
     }
     if (ev.type === "downloaded") {
       up.phase = "done"; up.pct = 100;
-      up.version = d.versionName || installVer || up.version;
+      up.version = d.versionName || up.version;
       if (upVal) upVal.textContent = tr("update_installing", { v: up.version });
       renderDlg();
       /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位 */
@@ -2046,7 +2046,6 @@ html[data-theme="dark"] .tool-fileinfo { color: #8fb8ff; background: rgba(110, 1
     if (!d || up.phase === "downloading" || up.phase === "verifying") return;
     up.phase = "downloading"; up.pct = 0; up.rel = d; up.version = d.versionName || "";
     up.where = ""; up.msg = "";
-    installVer = d.versionName || "";
     skipVersion("");  /* 主动下载新版就清掉旧的跳过记录 */
     if (upVal) upVal.textContent = "0%";
     renderDlg();
