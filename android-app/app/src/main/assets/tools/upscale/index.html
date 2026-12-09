@@ -9,7 +9,7 @@
    字典、别名与语言偏好 key 都在生成时替换成真实值。 */
 (function () {
   "use strict";
-  var DICT = {"zh-CN":{"app_title":"画质提升","hero_s":"2× / 4× 超分","model_cugan":"B站动漫专用，画质好","model_esrgan":"通用超分，速度快","drop_title":"从相册选择一张图片","drop_sub":"体验画质提升","pick":"选择图片","run":"开始提升画质","save_img":"保存图片","settings":"设置","appearance":"外观","theme_appearance":"主题与外观","theme_appearance_s":"主题色、动态色彩与深色模式","general":"通用","notif":"通知栏画质提升进度","notif_on":"画质提升时在通知栏显示进度","notif_off":"未开启，画质提升通知将不可见","keep":"锁屏后保持画质提升","keep_s":"开启后下载时获取 WakeLock 维持网络，并可加入「忽略电池优化」白名单","export_log":"导出日志","export_log_s":"导出崩溃日志与应用信息，便于排查问题","check_update":"检查更新","storage":"存储","save_dir":"保存目录","save_dir_default":"下载/Wow画质提升","restore_dir":"恢复默认保存目录","clear_cache":"清除缓存","about":"关于","usage":"使用说明","github_repo":"GitHub 仓库","github_repo_s":"源码与更新记录","support_dev":"支持开发","support_dev_s":"微信扫码，支持继续维护","theme_color":"主题色","dynamic_color":"动态色彩","dynamic_color_s":"从系统壁纸自动取色","dynamic_unsupported":"当前系统版本不支持自动取色","appearance_mode":"外观模式","appearance_hint":"选择应用的明暗外观","follow_system":"跟随系统","light":"浅色","dark":"深色","about_title":"说明","about_1":"全部在手机本地算，图片不会上传到任何服务器，断网也能用。","about_2":"运行环境与两个模型已随应用打包，打开即用，不需要下载。","about_3":"长边很大的图会明显更慢，超出设备内存时可能失败。","about_4":"一次只算一张；算完会关掉推理会话，占用的内存留给下一张复用，应用退出后才还给系统。单线程跑，图越大越久，界面上会显示已用与预计剩余时间。","about_5":"Real-CUGAN 对线稿、插画、二次元立绘效果最好；实拍人像与风景用 Real-ESRGAN 更稳。","sup_title":"支持开发","sup_head":"你的支持，是这个工具继续维护下去的动力","sup_scan":"微信扫码","sup_qr_alt":"微信收款码","sup_hint":"保存到相册后，打开微信「扫一扫」，右上角相册里选这张图即可","sup_empty":"收款码还没有放进应用，这一项暂时是空的。","sup_note":"画质提升完全免费，所有功能都不需要付费。觉得有用、愿意的话，可以扫码支持一下。","sup_thanks":"感谢每一份支持","sup_save":"保存收款码到相册","new_version":"发现新版本","later":"稍后安装","install_now":"立刻安装","dl_done_auto":"下载完自动打开安装器","language":"语言","language_s":"应用界面的显示语言","t_ready_pick":"已选好，点「开始提升画质」即可","t_est_big":"，这张图很大，可能要几分钟","t_est_secs":"，按上次速度几秒就好","t_est_min":"，按上次速度大约 {n} 分钟","t_est_s":"，按上次速度大约 {n} 秒","t_lib_fail":"放大的库没加载成功","t_only_img":"只支持 JPG / PNG / WebP","t_too_big":"图片太大（超过 {n} MB），请先压缩或裁剪","t_no_browser":"这个浏览器不支持本地放大，请换新版 Chrome / Edge / Safari","t_read_fail":"这张图读不出来，换一张试试","t_no_https":"这个页面不在 HTTPS 下，浏览器不允许跑 WASM，请在正式站点使用","t_preparing":"准备中…","t_env_prep":"正在准备运行环境…","t_env_ready":"运行环境已就绪，开始计算…","t_env_prep_pct":"正在准备运行环境… {n}%","t_computing":"正在计算… {p}% · 已用 {s} 秒","t_eta":" · 预计还剩 {n} 秒","t_computing_pct":"正在计算… {p}%","t_times":"（{n} 倍）","t_failed":"失败了：{msg}","t_no_canvas":"画布不可用","t_packing":"正在打包图片…","t_pack_fail":"打包失败，换一张图再试","t_input_enc":"输入图片编码失败","t_input_read":"输入图片读取失败","t_done":"完成，可以保存了","t_notif_title":"画质提升","toast_qr_saved":"已下载收款码图片","toast_save_fail":"保存失败","toast_cleaning":"清理中","toast_cleaned":"已清理 {n}","toast_no_cache":"没有需要清理的缓存","toast_notif_desktop":"桌面版没有通知栏","toast_no_notif_perm":"没有通知权限，请在系统设置里允许通知","toast_notif_on":"已开启，增强时会显示进度","toast_keep_desktop":"桌面版不会锁屏休眠，不需要这一项","toast_keep_on":"已开启，锁屏后继续跑","toast_dir_desktop":"桌面版请用系统保存对话框选目录","toast_dir_fail":"打不开目录选择器","toast_dir_restored":"已恢复默认保存目录","toast_log_desktop":"桌面版不支持导出日志","toast_log_exporting":"正在导出日志…","toast_open_fail":"打不开浏览器","dlg_found":"发现新版本 v{v}","dlg_current":"当前 v{v}，下载完自动打开安装器","update_latest_v":"已是最新 v{v}","update_latest_toast":"已是最新版本 v{v}","update_found":"发现 v{v}，再点一次开始下载","update_found_short":"可更新 v{v}","update_retry":"请稍后再试","update_installing":"正在安装 v{v}…","update_check_fail":"检查失败，请检查网络连接","update_install_fail":"安装失败：{msg}","update_dl_fail":"下载失败：{msg}","update_dl_nocall":"下载失败：无法调用下载","update_busy":"正在更新，请稍候","update_desktop":"桌面版请重新下载完整安装包","update_checking":"检查中…","tone_desktop":"桌面版跟随系统配色","tone_low":"系统版本较低，暂不支持自动取色","clear_fail":"—"},"zh-TW":{"app_title":"畫質提升","hero_s":"2× / 4× 超解析","model_cugan":"B站動漫專用，畫質好","model_esrgan":"通用超解析，速度快","drop_title":"從相簿選擇一張圖片","drop_sub":"體驗畫質提升","pick":"選擇圖片","run":"開始提升畫質","save_img":"儲存圖片","settings":"設定","appearance":"外觀","theme_appearance":"主題與外觀","theme_appearance_s":"主題色、動態色彩與深色模式","general":"一般設定","notif":"通知欄畫質提升進度","notif_on":"畫質提升時在通知欄顯示進度","notif_off":"未開啟，畫質提升通知將不可見","keep":"鎖屏後保持畫質提升","keep_s":"開啟後下載時取得 WakeLock 維持網路，並可加入「忽略電池最佳化」白名單","export_log":"匯出日誌","export_log_s":"匯出崩潰日誌與應用程式資訊，便於排查問題","check_update":"檢查更新","storage":"儲存","save_dir":"儲存目錄","save_dir_default":"下載/Wow畫質提升","restore_dir":"回復預設儲存目錄","clear_cache":"清除快取","about":"關於","usage":"使用說明","github_repo":"GitHub 儲存庫","github_repo_s":"原始碼與更新紀錄","support_dev":"贊助開發","support_dev_s":"微信掃碼，支持繼續維護","theme_color":"主題色","dynamic_color":"動態色彩","dynamic_color_s":"從系統桌布自動取色","dynamic_unsupported":"目前系統版本不支援自動取色","appearance_mode":"外觀模式","appearance_hint":"選擇應用程式的明暗外觀","follow_system":"跟隨系統","light":"淺色","dark":"深色","about_title":"說明","about_1":"全部在手機本機運算，圖片不會上傳到任何伺服器，離線也能用。","about_2":"執行環境與兩個模型已隨應用程式打包，開啟即用，不需要下載。","about_3":"長邊很大的圖會明顯更慢，超出裝置記憶體時可能失敗。","about_4":"一次只算一張；算完會關閉推理工作階段，占用的記憶體留給下一張複用，應用程式退出後才歸還系統。單執行緒執行，圖越大越久，介面會顯示已用與預計剩餘時間。","about_5":"Real-CUGAN 對線稿、插畫、二次元立繪效果最好；實拍人像與風景用 Real-ESRGAN 更穩。","sup_title":"贊助開發","sup_head":"你的支持，是這個工具繼續維護下去的動力","sup_scan":"微信掃碼","sup_qr_alt":"微信收款碼","sup_hint":"儲存到相簿後，開啟微信「掃一掃」，右上角相簿裡選這張圖即可","sup_empty":"收款碼還沒有放進應用程式，這一項暫時是空的。","sup_note":"畫質提升完全免費，所有功能都不需要付費。覺得有用、願意的話，可以掃碼支持一下。","sup_thanks":"感謝每一份支持","sup_save":"儲存收款碼到相簿","new_version":"發現新版本","later":"稍後安裝","install_now":"立刻安裝","dl_done_auto":"下載完自動開啟安裝程式","language":"語言","language_s":"應用程式介面的顯示語言","t_ready_pick":"已選好，點「開始提升畫質」即可","t_est_big":"，這張圖很大，可能要幾分鐘","t_est_secs":"，按上次速度幾秒就好","t_est_min":"，按上次速度大約 {n} 分鐘","t_est_s":"，按上次速度大約 {n} 秒","t_lib_fail":"放大的函式庫沒載入成功","t_only_img":"只支援 JPG / PNG / WebP","t_too_big":"圖片太大（超過 {n} MB），請先壓縮或裁切","t_no_browser":"這個瀏覽器不支援本機放大，請換新版 Chrome / Edge / Safari","t_read_fail":"這張圖讀不出來，換一張試試","t_no_https":"這個頁面不在 HTTPS 下，瀏覽器不允許執行 WASM，請在正式站台使用","t_preparing":"準備中…","t_env_prep":"正在準備執行環境…","t_env_ready":"執行環境已就緒，開始計算…","t_env_prep_pct":"正在準備執行環境… {n}%","t_computing":"正在計算… {p}% · 已用 {s} 秒","t_eta":" · 預計還剩 {n} 秒","t_computing_pct":"正在計算… {p}%","t_times":"（{n} 倍）","t_failed":"失敗了：{msg}","t_no_canvas":"畫布無法使用","t_packing":"正在打包圖片…","t_pack_fail":"打包失敗，換一張圖再試","t_input_enc":"輸入圖片編碼失敗","t_input_read":"輸入圖片讀取失敗","t_done":"完成，可以儲存了","t_notif_title":"畫質提升","toast_qr_saved":"已下載收款碼圖片","toast_save_fail":"儲存失敗","toast_cleaning":"清理中","toast_cleaned":"已清理 {n}","toast_no_cache":"沒有需要清理的快取","toast_notif_desktop":"桌面版沒有通知欄","toast_no_notif_perm":"沒有通知權限，請在系統設定裡允許通知","toast_notif_on":"已開啟，增強時會顯示進度","toast_keep_desktop":"桌面版不會鎖屏休眠，不需要這一項","toast_keep_on":"已開啟，鎖屏後繼續執行","toast_dir_desktop":"桌面版請用系統儲存對話框選目錄","toast_dir_fail":"打不開目錄選擇器","toast_dir_restored":"已回復預設儲存目錄","toast_log_desktop":"桌面版不支援匯出日誌","toast_log_exporting":"正在匯出日誌…","toast_open_fail":"打不開瀏覽器","dlg_found":"發現新版本 v{v}","dlg_current":"目前 v{v}，下載完自動開啟安裝程式","update_latest_v":"已是最新 v{v}","update_latest_toast":"已是最新版本 v{v}","update_found":"發現 v{v}，再點一次開始下載","update_found_short":"可更新 v{v}","update_retry":"請稍後再試","update_installing":"正在安裝 v{v}…","update_check_fail":"檢查失敗，請檢查網路連線","update_install_fail":"安裝失敗：{msg}","update_dl_fail":"下載失敗：{msg}","update_dl_nocall":"下載失敗：無法呼叫下載","update_busy":"正在更新，請稍候","update_desktop":"桌面版請重新下載完整安裝包","update_checking":"檢查中…","tone_desktop":"桌面版跟隨系統配色","tone_low":"系統版本較低，暫不支援自動取色","clear_fail":"—"},"en":{"app_title":"Image Upscaler","hero_s":"2× / 4× upscale","model_cugan":"Anime & illustrations, best quality","model_esrgan":"General use, faster","drop_title":"Choose a photo from your album","drop_sub":"Try image upscaling","pick":"Choose image","run":"Start upscaling","save_img":"Save image","settings":"Settings","appearance":"Appearance","theme_appearance":"Theme & appearance","theme_appearance_s":"Accent color, dynamic color and dark mode","general":"General","notif":"Upscaling progress in notification bar","notif_on":"Show progress in the notification bar while upscaling","notif_off":"Off — upscaling notifications will not be shown","keep":"Keep upscaling when screen is off","keep_s":"Acquires a WakeLock during download to keep the network alive, and can request battery optimization exemption","export_log":"Export log","export_log_s":"Export crash log and app info for troubleshooting","check_update":"Check for updates","storage":"Storage","save_dir":"Save folder","save_dir_default":"Download/Wow Upscaler","restore_dir":"Restore default folder","clear_cache":"Clear cache","about":"About","usage":"How to use","github_repo":"GitHub repository","github_repo_s":"Source code and release notes","support_dev":"Support development","support_dev_s":"Scan with WeChat to support ongoing maintenance","theme_color":"Accent color","dynamic_color":"Dynamic color","dynamic_color_s":"Pick colors from your wallpaper automatically","dynamic_unsupported":"Automatic color picking is not supported on this system version","appearance_mode":"Appearance mode","appearance_hint":"Choose light or dark appearance","follow_system":"Follow system","light":"Light","dark":"Dark","about_title":"About","about_1":"Everything runs locally on your device. Images are never uploaded and it works offline.","about_2":"The runtime and both models are bundled in the app, ready to use with no download.","about_3":"Very large images take noticeably longer and may fail if the device runs out of memory.","about_4":"One image at a time. The inference session is closed when done and its memory is reused for the next image, returning to the system only when the app exits. Runs on a single thread — larger images take longer, with elapsed and estimated time shown.","about_5":"Real-CUGAN works best on line art, illustrations and anime characters; use Real-ESRGAN for photos of people and landscapes.","sup_title":"Support development","sup_head":"Your support keeps this tool maintained","sup_scan":"Scan with WeChat","sup_qr_alt":"WeChat QR code","sup_hint":"After saving to your album, open WeChat Scan and pick this image from the album in the top right","sup_empty":"The QR code has not been bundled yet, so this section is empty.","sup_note":"Image Upscaler is completely free — no feature requires payment. If you find it useful, feel free to scan and support it.","sup_thanks":"Thanks for every bit of support","sup_save":"Save QR code to album","new_version":"New version available","later":"Later","install_now":"Install now","dl_done_auto":"The installer opens automatically when the download finishes","language":"Language","language_s":"Display language of the app interface","t_ready_pick":"Ready — tap Start upscaling","t_est_big":" — this image is large and may take a few minutes","t_est_secs":" — a few seconds at the last speed","t_est_min":" — about {n} min at the last speed","t_est_s":" — about {n} s at the last speed","t_lib_fail":"Failed to load the upscaling library","t_only_img":"Only JPG / PNG / WebP are supported","t_too_big":"Image too large (over {n} MB) — please compress or crop it","t_no_browser":"This browser does not support local upscaling — try a recent Chrome / Edge / Safari","t_read_fail":"Could not read this image — try another one","t_no_https":"This page is not on HTTPS, so the browser blocks WASM — use the official site","t_preparing":"Preparing…","t_env_prep":"Preparing the runtime…","t_env_ready":"Runtime ready, starting…","t_env_prep_pct":"Preparing the runtime… {n}%","t_computing":"Computing… {p}% · {s} s elapsed","t_eta":" · about {n} s left","t_computing_pct":"Computing… {p}%","t_times":" ({n}×)","t_failed":"Failed: {msg}","t_no_canvas":"Canvas unavailable","t_packing":"Packing the image…","t_pack_fail":"Packing failed — try another image","t_input_enc":"Failed to encode the input image","t_input_read":"Failed to read the input image","t_done":"Done — ready to save","t_notif_title":"Image Upscaler","toast_qr_saved":"QR code downloaded","toast_save_fail":"Save failed","toast_cleaning":"Cleaning…","toast_cleaned":"Freed {n}","toast_no_cache":"Nothing to clean","toast_notif_desktop":"Desktop has no notification bar","toast_no_notif_perm":"Notification permission denied — allow it in system settings","toast_notif_on":"On — progress will be shown when enhanced","toast_keep_desktop":"Desktop does not sleep-lock, so this is not needed","toast_keep_on":"On — keeps running with the screen off","toast_dir_desktop":"On desktop, use the system save dialog","toast_dir_fail":"Could not open the folder picker","toast_dir_restored":"Default folder restored","toast_log_desktop":"Desktop does not support exporting logs","toast_log_exporting":"Exporting log…","toast_open_fail":"Could not open the browser","dlg_found":"New version v{v} available","dlg_current":"Current v{v}, installer opens after download","update_latest_v":"Up to date v{v}","update_latest_toast":"Already the latest version v{v}","update_found":"Found v{v} — tap again to download","update_found_short":"Update v{v}","update_retry":"Please try again later","update_installing":"Installing v{v}…","update_check_fail":"Check failed — please check your connection","update_install_fail":"Install failed: {msg}","update_dl_fail":"Download failed: {msg}","update_dl_nocall":"Download failed — could not start","update_busy":"Updating, please wait","update_desktop":"On desktop, please download the full package again","update_checking":"Checking…","tone_desktop":"Desktop follows the system colors","tone_low":"System version too low for automatic color picking","clear_fail":"—"},"ja":{"app_title":"画質アップ","hero_s":"2倍 / 4倍 拡大","model_cugan":"アニメ・イラスト向け、高画質","model_esrgan":"汎用、高速","drop_title":"アルバムから画像を選択","drop_sub":"画質アップを試す","pick":"画像を選択","run":"画質アップを開始","save_img":"画像を保存","settings":"設定","appearance":"外観","theme_appearance":"テーマと外観","theme_appearance_s":"アクセントカラー、ダイナミックカラー、ダークモード","general":"一般","notif":"通知バーに進捗を表示","notif_on":"処理中に通知バーで進捗を表示する","notif_off":"オフ — 通知は表示されません","keep":"画面オフ時も処理を続ける","keep_s":"ダウンロード中に WakeLock でネットワークを維持し、电池最適化の例外に追加できます","export_log":"ログを書き出す","export_log_s":"クラッシュログとアプリ情報を書き出して確認に使う","check_update":"更新を確認","storage":"ストレージ","save_dir":"保存先","save_dir_default":"ダウンロード/Wow画質アップ","restore_dir":"既定の保存先に戻す","clear_cache":"キャッシュを消去","about":"情報","usage":"使い方","github_repo":"GitHub リポジトリ","github_repo_s":"ソースコードと更新履歴","support_dev":"開発を支援","support_dev_s":"WeChat でスキャンして維持に協力","theme_color":"アクセントカラー","dynamic_color":"ダイナミックカラー","dynamic_color_s":"壁紙から自動で色を取得","dynamic_unsupported":"この OS バージョンは自動取得に対応していません","appearance_mode":"外観モード","appearance_hint":"明るい/暗い外観を選択","follow_system":"システムに従う","light":"ライト","dark":"ダーク","about_title":"説明","about_1":"すべて端末内で処理します。画像はサーバーにアップロードされず、オフラインでも使えます。","about_2":"実行環境と2つのモデルはアプリに同梱済みで、ダウンロード不要ですぐ使えます。","about_3":"長辺が大きい画像はかなり時間がかかり、メモリ不足で失敗することがあります。","about_4":"一度に1枚だけ処理します。終了時に推論セッションを閉じ、メモリは次の画像に再利用され、アプリ終了時にシステムへ返されます。シングルスレッドのため画像が大きいほど時間がかかり、経過と残り時間を表示します。","about_5":"Real-CUGAN は線画・イラスト・アニメに最適です。写真や風景には Real-ESRGAN が安定します。","sup_title":"開発を支援","sup_head":"あなたの支援がこのツールの維持につながります","sup_scan":"WeChat でスキャン","sup_qr_alt":"WeChat 決済 QR コード","sup_hint":"アルバムに保存後、WeChat の「スキャン」で右上のアルバムからこの画像を選んでください","sup_empty":"QR コードがまだ同梱されていないため、この項目は空です。","sup_note":"画質アップは完全無料で、すべての機能に料金はかかりません。役に立ったら、ぜひスキャンして支援してください。","sup_thanks":"すべての支援に感謝します","sup_save":"QR コードをアルバムに保存","new_version":"新しいバージョンがあります","later":"後で","install_now":"今すぐインストール","dl_done_auto":"ダウンロード完了後にインストーラーが開きます","language":"言語","language_s":"アプリ画面の表示言語","t_ready_pick":"準備完了 — 「画質アップを開始」をタップ","t_est_big":" — この画像は大きく、数分かかる場合があります","t_est_secs":" — 前回の速度なら数秒です","t_est_min":" — 前回の速度なら約 {n} 分","t_est_s":" — 前回の速度なら約 {n} 秒","t_lib_fail":"拡大ライブラリの読み込みに失敗しました","t_only_img":"JPG / PNG / WebP のみ対応","t_too_big":"画像が大きすぎます（{n} MB 超）— 圧縮またはトリミングしてください","t_no_browser":"このブラウザはローカル拡大に対応していません — 新しい Chrome / Edge / Safari を使ってください","t_read_fail":"画像を読み込めません — 別の画像を試してください","t_no_https":"このページは HTTPS ではないため WASM が禁止されています — 公式サイトを使ってください","t_preparing":"準備中…","t_env_prep":"実行環境を準備中…","t_env_ready":"実行環境の準備完了、計算を開始…","t_env_prep_pct":"実行環境を準備中… {n}%","t_computing":"計算中… {p}% · 経過 {s} 秒","t_eta":" · 残り約 {n} 秒","t_computing_pct":"計算中… {p}%","t_times":"（{n} 倍）","t_failed":"失敗しました：{msg}","t_no_canvas":"キャンバスを利用できません","t_packing":"画像をまとめています…","t_pack_fail":"まとめに失敗しました — 別の画像を試してください","t_input_enc":"入力画像のエンコードに失敗しました","t_input_read":"入力画像の読み込みに失敗しました","t_done":"完了 — 保存できます","t_notif_title":"画質アップ","toast_qr_saved":"QR コードをダウンロードしました","toast_save_fail":"保存に失敗しました","toast_cleaning":"消去中","toast_cleaned":"{n} を消去しました","toast_no_cache":"消去するキャッシュがありません","toast_notif_desktop":"デスクトップには通知バーがありません","toast_no_notif_perm":"通知権限がありません — システム設定で許可してください","toast_notif_on":"オン — 強調時に進捗を表示します","toast_keep_desktop":"デスクトップはスリープしないため不要です","toast_keep_on":"オン — 画面オフでも続行します","toast_dir_desktop":"デスクトップではシステムの保存ダイアログを使ってください","toast_dir_fail":"フォルダ選択を開けません","toast_dir_restored":"既定の保存先に戻しました","toast_log_desktop":"デスクトップはログ書き出しに対応していません","toast_log_exporting":"ログを書き出しています…","toast_open_fail":"ブラウザを開けません","dlg_found":"新しいバージョン v{v} があります","dlg_current":"現在 v{v}、ダウンロード後にインストーラーが開きます","update_latest_v":"最新版 v{v}","update_latest_toast":"すでに最新バージョン v{v} です","update_found":"v{v} を見つけました — もう一度タップしてダウンロード","update_found_short":"v{v} に更新できます","update_retry":"しばらくしてからもう一度","update_installing":"v{v} をインストール中…","update_check_fail":"確認に失敗しました — 接続を確認してください","update_install_fail":"インストール失敗：{msg}","update_dl_fail":"ダウンロード失敗：{msg}","update_dl_nocall":"ダウンロード失敗 — 開始できませんでした","update_busy":"更新中です — お待ちください","update_desktop":"デスクトップでは完全なパッケージを再ダウンロードしてください","update_checking":"確認中…","tone_desktop":"デスクトップはシステムの色に従います","tone_low":"OS バージョンが低く自動取得に対応していません","clear_fail":"—"}};
+  var DICT = {"zh-CN":{"app_title":"画质提升","hero_s":"2× / 4× 超分","model_cugan":"B站动漫专用，画质好","model_esrgan":"通用超分，速度快","drop_title":"从相册选择一张图片","drop_sub":"体验画质提升","pick":"选择图片","run":"开始提升画质","save_img":"保存图片","settings":"设置","appearance":"外观","theme_appearance":"主题与外观","theme_appearance_s":"主题色、动态色彩与深色模式","general":"通用","notif":"通知栏画质提升进度","notif_on":"画质提升时在通知栏显示进度","notif_off":"未开启，画质提升通知将不可见","keep":"锁屏后保持画质提升","keep_s":"开启后下载时获取 WakeLock 维持网络，并可加入「忽略电池优化」白名单","export_log":"导出日志","export_log_s":"导出崩溃日志与应用信息，便于排查问题","check_update":"检查更新","storage":"存储","save_dir":"保存目录","save_dir_default":"下载/Wow画质提升","restore_dir":"恢复默认保存目录","clear_cache":"清除缓存","about":"关于","usage":"使用说明","github_repo":"GitHub 仓库","github_repo_s":"源码与更新记录","support_dev":"支持开发","support_dev_s":"微信扫码，支持继续维护","theme_color":"主题色","dynamic_color":"动态色彩","dynamic_color_s":"从系统壁纸自动取色","dynamic_unsupported":"当前系统版本不支持自动取色","appearance_mode":"外观模式","appearance_hint":"选择应用的明暗外观","follow_system":"跟随系统","light":"浅色","dark":"深色","about_title":"说明","about_1":"全部在手机本地算，图片不会上传到任何服务器，断网也能用。","about_2":"运行环境与两个模型已随应用打包，打开即用，不需要下载。","about_3":"长边很大的图会明显更慢，超出设备内存时可能失败。","about_4":"一次只算一张；算完会关掉推理会话，占用的内存留给下一张复用，应用退出后才还给系统。单线程跑，图越大越久，界面上会显示已用与预计剩余时间。","about_5":"Real-CUGAN 对线稿、插画、二次元立绘效果最好；实拍人像与风景用 Real-ESRGAN 更稳。","sup_title":"支持开发","sup_head":"你的支持，是这个工具继续维护下去的动力","sup_scan":"微信扫码","sup_qr_alt":"微信收款码","sup_hint":"保存到相册后，打开微信「扫一扫」，右上角相册里选这张图即可","sup_empty":"收款码还没有放进应用，这一项暂时是空的。","sup_note":"画质提升完全免费，所有功能都不需要付费。觉得有用、愿意的话，可以扫码支持一下。","sup_thanks":"感谢每一份支持","sup_save":"保存收款码到相册","new_version":"发现新版本","later":"稍后安装","install_now":"立刻安装","dl_done_auto":"下载完自动打开安装器","skip_version":"跳过此版本","update_skipped":"已跳过此版本","update_downloading":"正在下载 v{v}… {p}%","update_verifying":"正在校验安装包 v{v}…","update_redownload":"重新下载","language":"语言","language_s":"应用界面的显示语言","t_ready_pick":"已选好，点「开始提升画质」即可","t_est_big":"，这张图很大，可能要几分钟","t_est_secs":"，按上次速度几秒就好","t_est_min":"，按上次速度大约 {n} 分钟","t_est_s":"，按上次速度大约 {n} 秒","t_lib_fail":"放大的库没加载成功","t_only_img":"只支持 JPG / PNG / WebP","t_too_big":"图片太大（超过 {n} MB），请先压缩或裁剪","t_no_browser":"这个浏览器不支持本地放大，请换新版 Chrome / Edge / Safari","t_read_fail":"这张图读不出来，换一张试试","t_no_https":"这个页面不在 HTTPS 下，浏览器不允许跑 WASM，请在正式站点使用","t_preparing":"准备中…","t_env_prep":"正在准备运行环境…","t_env_ready":"运行环境已就绪，开始计算…","t_env_prep_pct":"正在准备运行环境… {n}%","t_computing":"正在计算… {p}% · 已用 {s} 秒","t_eta":" · 预计还剩 {n} 秒","t_computing_pct":"正在计算… {p}%","t_times":"（{n} 倍）","t_failed":"失败了：{msg}","t_no_canvas":"画布不可用","t_packing":"正在打包图片…","t_pack_fail":"打包失败，换一张图再试","t_input_enc":"输入图片编码失败","t_input_read":"输入图片读取失败","t_done":"完成，可以保存了","t_notif_title":"画质提升","toast_qr_saved":"已下载收款码图片","toast_save_fail":"保存失败","toast_cleaning":"清理中","toast_cleaned":"已清理 {n}","toast_no_cache":"没有需要清理的缓存","toast_notif_desktop":"桌面版没有通知栏","toast_no_notif_perm":"没有通知权限，请在系统设置里允许通知","toast_notif_on":"已开启，增强时会显示进度","toast_keep_desktop":"桌面版不会锁屏休眠，不需要这一项","toast_keep_on":"已开启，锁屏后继续跑","toast_dir_desktop":"桌面版请用系统保存对话框选目录","toast_dir_fail":"打不开目录选择器","toast_dir_restored":"已恢复默认保存目录","toast_log_desktop":"桌面版不支持导出日志","toast_log_exporting":"正在导出日志…","toast_open_fail":"打不开浏览器","dlg_found":"发现新版本 v{v}","dlg_current":"当前 v{v}，下载完自动打开安装器","update_latest_v":"已是最新 v{v}","update_latest_toast":"已是最新版本 v{v}","update_found":"发现 v{v}，再点一次开始下载","update_found_short":"可更新 v{v}","update_retry":"请稍后再试","update_installing":"正在安装 v{v}…","update_check_fail":"检查失败，请检查网络连接","update_install_fail":"安装失败：{msg}","update_dl_fail":"下载失败：{msg}","update_dl_nocall":"下载失败：无法调用下载","update_busy":"正在更新，请稍候","update_desktop":"桌面版请重新下载完整安装包","update_checking":"检查中…","tone_desktop":"桌面版跟随系统配色","tone_low":"系统版本较低，暂不支持自动取色","clear_fail":"—"},"zh-TW":{"app_title":"畫質提升","hero_s":"2× / 4× 超解析","model_cugan":"B站動漫專用，畫質好","model_esrgan":"通用超解析，速度快","drop_title":"從相簿選擇一張圖片","drop_sub":"體驗畫質提升","pick":"選擇圖片","run":"開始提升畫質","save_img":"儲存圖片","settings":"設定","appearance":"外觀","theme_appearance":"主題與外觀","theme_appearance_s":"主題色、動態色彩與深色模式","general":"一般設定","notif":"通知欄畫質提升進度","notif_on":"畫質提升時在通知欄顯示進度","notif_off":"未開啟，畫質提升通知將不可見","keep":"鎖屏後保持畫質提升","keep_s":"開啟後下載時取得 WakeLock 維持網路，並可加入「忽略電池最佳化」白名單","export_log":"匯出日誌","export_log_s":"匯出崩潰日誌與應用程式資訊，便於排查問題","check_update":"檢查更新","storage":"儲存","save_dir":"儲存目錄","save_dir_default":"下載/Wow畫質提升","restore_dir":"回復預設儲存目錄","clear_cache":"清除快取","about":"關於","usage":"使用說明","github_repo":"GitHub 儲存庫","github_repo_s":"原始碼與更新紀錄","support_dev":"贊助開發","support_dev_s":"微信掃碼，支持繼續維護","theme_color":"主題色","dynamic_color":"動態色彩","dynamic_color_s":"從系統桌布自動取色","dynamic_unsupported":"目前系統版本不支援自動取色","appearance_mode":"外觀模式","appearance_hint":"選擇應用程式的明暗外觀","follow_system":"跟隨系統","light":"淺色","dark":"深色","about_title":"說明","about_1":"全部在手機本機運算，圖片不會上傳到任何伺服器，離線也能用。","about_2":"執行環境與兩個模型已隨應用程式打包，開啟即用，不需要下載。","about_3":"長邊很大的圖會明顯更慢，超出裝置記憶體時可能失敗。","about_4":"一次只算一張；算完會關閉推理工作階段，占用的記憶體留給下一張複用，應用程式退出後才歸還系統。單執行緒執行，圖越大越久，介面會顯示已用與預計剩餘時間。","about_5":"Real-CUGAN 對線稿、插畫、二次元立繪效果最好；實拍人像與風景用 Real-ESRGAN 更穩。","sup_title":"贊助開發","sup_head":"你的支持，是這個工具繼續維護下去的動力","sup_scan":"微信掃碼","sup_qr_alt":"微信收款碼","sup_hint":"儲存到相簿後，開啟微信「掃一掃」，右上角相簿裡選這張圖即可","sup_empty":"收款碼還沒有放進應用程式，這一項暫時是空的。","sup_note":"畫質提升完全免費，所有功能都不需要付費。覺得有用、願意的話，可以掃碼支持一下。","sup_thanks":"感謝每一份支持","sup_save":"儲存收款碼到相簿","new_version":"發現新版本","later":"稍後安裝","install_now":"立刻安裝","dl_done_auto":"下載完自動開啟安裝程式","skip_version":"跳過此版本","update_skipped":"已跳過此版本","update_downloading":"正在下載 v{v}… {p}%","update_verifying":"正在驗證安裝包 v{v}…","update_redownload":"重新下載","language":"語言","language_s":"應用程式介面的顯示語言","t_ready_pick":"已選好，點「開始提升畫質」即可","t_est_big":"，這張圖很大，可能要幾分鐘","t_est_secs":"，按上次速度幾秒就好","t_est_min":"，按上次速度大約 {n} 分鐘","t_est_s":"，按上次速度大約 {n} 秒","t_lib_fail":"放大的函式庫沒載入成功","t_only_img":"只支援 JPG / PNG / WebP","t_too_big":"圖片太大（超過 {n} MB），請先壓縮或裁切","t_no_browser":"這個瀏覽器不支援本機放大，請換新版 Chrome / Edge / Safari","t_read_fail":"這張圖讀不出來，換一張試試","t_no_https":"這個頁面不在 HTTPS 下，瀏覽器不允許執行 WASM，請在正式站台使用","t_preparing":"準備中…","t_env_prep":"正在準備執行環境…","t_env_ready":"執行環境已就緒，開始計算…","t_env_prep_pct":"正在準備執行環境… {n}%","t_computing":"正在計算… {p}% · 已用 {s} 秒","t_eta":" · 預計還剩 {n} 秒","t_computing_pct":"正在計算… {p}%","t_times":"（{n} 倍）","t_failed":"失敗了：{msg}","t_no_canvas":"畫布無法使用","t_packing":"正在打包圖片…","t_pack_fail":"打包失敗，換一張圖再試","t_input_enc":"輸入圖片編碼失敗","t_input_read":"輸入圖片讀取失敗","t_done":"完成，可以儲存了","t_notif_title":"畫質提升","toast_qr_saved":"已下載收款碼圖片","toast_save_fail":"儲存失敗","toast_cleaning":"清理中","toast_cleaned":"已清理 {n}","toast_no_cache":"沒有需要清理的快取","toast_notif_desktop":"桌面版沒有通知欄","toast_no_notif_perm":"沒有通知權限，請在系統設定裡允許通知","toast_notif_on":"已開啟，增強時會顯示進度","toast_keep_desktop":"桌面版不會鎖屏休眠，不需要這一項","toast_keep_on":"已開啟，鎖屏後繼續執行","toast_dir_desktop":"桌面版請用系統儲存對話框選目錄","toast_dir_fail":"打不開目錄選擇器","toast_dir_restored":"已回復預設儲存目錄","toast_log_desktop":"桌面版不支援匯出日誌","toast_log_exporting":"正在匯出日誌…","toast_open_fail":"打不開瀏覽器","dlg_found":"發現新版本 v{v}","dlg_current":"目前 v{v}，下載完自動開啟安裝程式","update_latest_v":"已是最新 v{v}","update_latest_toast":"已是最新版本 v{v}","update_found":"發現 v{v}，再點一次開始下載","update_found_short":"可更新 v{v}","update_retry":"請稍後再試","update_installing":"正在安裝 v{v}…","update_check_fail":"檢查失敗，請檢查網路連線","update_install_fail":"安裝失敗：{msg}","update_dl_fail":"下載失敗：{msg}","update_dl_nocall":"下載失敗：無法呼叫下載","update_busy":"正在更新，請稍候","update_desktop":"桌面版請重新下載完整安裝包","update_checking":"檢查中…","tone_desktop":"桌面版跟隨系統配色","tone_low":"系統版本較低，暫不支援自動取色","clear_fail":"—"},"en":{"app_title":"Image Upscaler","hero_s":"2× / 4× upscale","model_cugan":"Anime & illustrations, best quality","model_esrgan":"General use, faster","drop_title":"Choose a photo from your album","drop_sub":"Try image upscaling","pick":"Choose image","run":"Start upscaling","save_img":"Save image","settings":"Settings","appearance":"Appearance","theme_appearance":"Theme & appearance","theme_appearance_s":"Accent color, dynamic color and dark mode","general":"General","notif":"Upscaling progress in notification bar","notif_on":"Show progress in the notification bar while upscaling","notif_off":"Off — upscaling notifications will not be shown","keep":"Keep upscaling when screen is off","keep_s":"Acquires a WakeLock during download to keep the network alive, and can request battery optimization exemption","export_log":"Export log","export_log_s":"Export crash log and app info for troubleshooting","check_update":"Check for updates","storage":"Storage","save_dir":"Save folder","save_dir_default":"Download/Wow Upscaler","restore_dir":"Restore default folder","clear_cache":"Clear cache","about":"About","usage":"How to use","github_repo":"GitHub repository","github_repo_s":"Source code and release notes","support_dev":"Support development","support_dev_s":"Scan with WeChat to support ongoing maintenance","theme_color":"Accent color","dynamic_color":"Dynamic color","dynamic_color_s":"Pick colors from your wallpaper automatically","dynamic_unsupported":"Automatic color picking is not supported on this system version","appearance_mode":"Appearance mode","appearance_hint":"Choose light or dark appearance","follow_system":"Follow system","light":"Light","dark":"Dark","about_title":"About","about_1":"Everything runs locally on your device. Images are never uploaded and it works offline.","about_2":"The runtime and both models are bundled in the app, ready to use with no download.","about_3":"Very large images take noticeably longer and may fail if the device runs out of memory.","about_4":"One image at a time. The inference session is closed when done and its memory is reused for the next image, returning to the system only when the app exits. Runs on a single thread — larger images take longer, with elapsed and estimated time shown.","about_5":"Real-CUGAN works best on line art, illustrations and anime characters; use Real-ESRGAN for photos of people and landscapes.","sup_title":"Support development","sup_head":"Your support keeps this tool maintained","sup_scan":"Scan with WeChat","sup_qr_alt":"WeChat QR code","sup_hint":"After saving to your album, open WeChat Scan and pick this image from the album in the top right","sup_empty":"The QR code has not been bundled yet, so this section is empty.","sup_note":"Image Upscaler is completely free — no feature requires payment. If you find it useful, feel free to scan and support it.","sup_thanks":"Thanks for every bit of support","sup_save":"Save QR code to album","new_version":"New version available","later":"Later","install_now":"Install now","dl_done_auto":"The installer opens automatically when the download finishes","skip_version":"Skip this version","update_skipped":"Version skipped","update_downloading":"Downloading v{v}… {p}%","update_verifying":"Verifying package v{v}…","update_redownload":"Download again","language":"Language","language_s":"Display language of the app interface","t_ready_pick":"Ready — tap Start upscaling","t_est_big":" — this image is large and may take a few minutes","t_est_secs":" — a few seconds at the last speed","t_est_min":" — about {n} min at the last speed","t_est_s":" — about {n} s at the last speed","t_lib_fail":"Failed to load the upscaling library","t_only_img":"Only JPG / PNG / WebP are supported","t_too_big":"Image too large (over {n} MB) — please compress or crop it","t_no_browser":"This browser does not support local upscaling — try a recent Chrome / Edge / Safari","t_read_fail":"Could not read this image — try another one","t_no_https":"This page is not on HTTPS, so the browser blocks WASM — use the official site","t_preparing":"Preparing…","t_env_prep":"Preparing the runtime…","t_env_ready":"Runtime ready, starting…","t_env_prep_pct":"Preparing the runtime… {n}%","t_computing":"Computing… {p}% · {s} s elapsed","t_eta":" · about {n} s left","t_computing_pct":"Computing… {p}%","t_times":" ({n}×)","t_failed":"Failed: {msg}","t_no_canvas":"Canvas unavailable","t_packing":"Packing the image…","t_pack_fail":"Packing failed — try another image","t_input_enc":"Failed to encode the input image","t_input_read":"Failed to read the input image","t_done":"Done — ready to save","t_notif_title":"Image Upscaler","toast_qr_saved":"QR code downloaded","toast_save_fail":"Save failed","toast_cleaning":"Cleaning…","toast_cleaned":"Freed {n}","toast_no_cache":"Nothing to clean","toast_notif_desktop":"Desktop has no notification bar","toast_no_notif_perm":"Notification permission denied — allow it in system settings","toast_notif_on":"On — progress will be shown when enhanced","toast_keep_desktop":"Desktop does not sleep-lock, so this is not needed","toast_keep_on":"On — keeps running with the screen off","toast_dir_desktop":"On desktop, use the system save dialog","toast_dir_fail":"Could not open the folder picker","toast_dir_restored":"Default folder restored","toast_log_desktop":"Desktop does not support exporting logs","toast_log_exporting":"Exporting log…","toast_open_fail":"Could not open the browser","dlg_found":"New version v{v} available","dlg_current":"Current v{v}, installer opens after download","update_latest_v":"Up to date v{v}","update_latest_toast":"Already the latest version v{v}","update_found":"Found v{v} — tap again to download","update_found_short":"Update v{v}","update_retry":"Please try again later","update_installing":"Installing v{v}…","update_check_fail":"Check failed — please check your connection","update_install_fail":"Install failed: {msg}","update_dl_fail":"Download failed: {msg}","update_dl_nocall":"Download failed — could not start","update_busy":"Updating, please wait","update_desktop":"On desktop, please download the full package again","update_checking":"Checking…","tone_desktop":"Desktop follows the system colors","tone_low":"System version too low for automatic color picking","clear_fail":"—"},"ja":{"app_title":"画質アップ","hero_s":"2倍 / 4倍 拡大","model_cugan":"アニメ・イラスト向け、高画質","model_esrgan":"汎用、高速","drop_title":"アルバムから画像を選択","drop_sub":"画質アップを試す","pick":"画像を選択","run":"画質アップを開始","save_img":"画像を保存","settings":"設定","appearance":"外観","theme_appearance":"テーマと外観","theme_appearance_s":"アクセントカラー、ダイナミックカラー、ダークモード","general":"一般","notif":"通知バーに進捗を表示","notif_on":"処理中に通知バーで進捗を表示する","notif_off":"オフ — 通知は表示されません","keep":"画面オフ時も処理を続ける","keep_s":"ダウンロード中に WakeLock でネットワークを維持し、电池最適化の例外に追加できます","export_log":"ログを書き出す","export_log_s":"クラッシュログとアプリ情報を書き出して確認に使う","check_update":"更新を確認","storage":"ストレージ","save_dir":"保存先","save_dir_default":"ダウンロード/Wow画質アップ","restore_dir":"既定の保存先に戻す","clear_cache":"キャッシュを消去","about":"情報","usage":"使い方","github_repo":"GitHub リポジトリ","github_repo_s":"ソースコードと更新履歴","support_dev":"開発を支援","support_dev_s":"WeChat でスキャンして維持に協力","theme_color":"アクセントカラー","dynamic_color":"ダイナミックカラー","dynamic_color_s":"壁紙から自動で色を取得","dynamic_unsupported":"この OS バージョンは自動取得に対応していません","appearance_mode":"外観モード","appearance_hint":"明るい/暗い外観を選択","follow_system":"システムに従う","light":"ライト","dark":"ダーク","about_title":"説明","about_1":"すべて端末内で処理します。画像はサーバーにアップロードされず、オフラインでも使えます。","about_2":"実行環境と2つのモデルはアプリに同梱済みで、ダウンロード不要ですぐ使えます。","about_3":"長辺が大きい画像はかなり時間がかかり、メモリ不足で失敗することがあります。","about_4":"一度に1枚だけ処理します。終了時に推論セッションを閉じ、メモリは次の画像に再利用され、アプリ終了時にシステムへ返されます。シングルスレッドのため画像が大きいほど時間がかかり、経過と残り時間を表示します。","about_5":"Real-CUGAN は線画・イラスト・アニメに最適です。写真や風景には Real-ESRGAN が安定します。","sup_title":"開発を支援","sup_head":"あなたの支援がこのツールの維持につながります","sup_scan":"WeChat でスキャン","sup_qr_alt":"WeChat 決済 QR コード","sup_hint":"アルバムに保存後、WeChat の「スキャン」で右上のアルバムからこの画像を選んでください","sup_empty":"QR コードがまだ同梱されていないため、この項目は空です。","sup_note":"画質アップは完全無料で、すべての機能に料金はかかりません。役に立ったら、ぜひスキャンして支援してください。","sup_thanks":"すべての支援に感謝します","sup_save":"QR コードをアルバムに保存","new_version":"新しいバージョンがあります","later":"後で","install_now":"今すぐインストール","dl_done_auto":"ダウンロード完了後にインストーラーが開きます","skip_version":"このバージョンをスキップ","update_skipped":"このバージョンをスキップしました","update_downloading":"v{v} をダウンロード中… {p}%","update_verifying":"v{v} の安装包を検証中…","update_redownload":"再ダウンロード","language":"言語","language_s":"アプリ画面の表示言語","t_ready_pick":"準備完了 — 「画質アップを開始」をタップ","t_est_big":" — この画像は大きく、数分かかる場合があります","t_est_secs":" — 前回の速度なら数秒です","t_est_min":" — 前回の速度なら約 {n} 分","t_est_s":" — 前回の速度なら約 {n} 秒","t_lib_fail":"拡大ライブラリの読み込みに失敗しました","t_only_img":"JPG / PNG / WebP のみ対応","t_too_big":"画像が大きすぎます（{n} MB 超）— 圧縮またはトリミングしてください","t_no_browser":"このブラウザはローカル拡大に対応していません — 新しい Chrome / Edge / Safari を使ってください","t_read_fail":"画像を読み込めません — 別の画像を試してください","t_no_https":"このページは HTTPS ではないため WASM が禁止されています — 公式サイトを使ってください","t_preparing":"準備中…","t_env_prep":"実行環境を準備中…","t_env_ready":"実行環境の準備完了、計算を開始…","t_env_prep_pct":"実行環境を準備中… {n}%","t_computing":"計算中… {p}% · 経過 {s} 秒","t_eta":" · 残り約 {n} 秒","t_computing_pct":"計算中… {p}%","t_times":"（{n} 倍）","t_failed":"失敗しました：{msg}","t_no_canvas":"キャンバスを利用できません","t_packing":"画像をまとめています…","t_pack_fail":"まとめに失敗しました — 別の画像を試してください","t_input_enc":"入力画像のエンコードに失敗しました","t_input_read":"入力画像の読み込みに失敗しました","t_done":"完了 — 保存できます","t_notif_title":"画質アップ","toast_qr_saved":"QR コードをダウンロードしました","toast_save_fail":"保存に失敗しました","toast_cleaning":"消去中","toast_cleaned":"{n} を消去しました","toast_no_cache":"消去するキャッシュがありません","toast_notif_desktop":"デスクトップには通知バーがありません","toast_no_notif_perm":"通知権限がありません — システム設定で許可してください","toast_notif_on":"オン — 強調時に進捗を表示します","toast_keep_desktop":"デスクトップはスリープしないため不要です","toast_keep_on":"オン — 画面オフでも続行します","toast_dir_desktop":"デスクトップではシステムの保存ダイアログを使ってください","toast_dir_fail":"フォルダ選択を開けません","toast_dir_restored":"既定の保存先に戻しました","toast_log_desktop":"デスクトップはログ書き出しに対応していません","toast_log_exporting":"ログを書き出しています…","toast_open_fail":"ブラウザを開けません","dlg_found":"新しいバージョン v{v} があります","dlg_current":"現在 v{v}、ダウンロード後にインストーラーが開きます","update_latest_v":"最新版 v{v}","update_latest_toast":"すでに最新バージョン v{v} です","update_found":"v{v} を見つけました — もう一度タップしてダウンロード","update_found_short":"v{v} に更新できます","update_retry":"しばらくしてからもう一度","update_installing":"v{v} をインストール中…","update_check_fail":"確認に失敗しました — 接続を確認してください","update_install_fail":"インストール失敗：{msg}","update_dl_fail":"ダウンロード失敗：{msg}","update_dl_nocall":"ダウンロード失敗 — 開始できませんでした","update_busy":"更新中です — お待ちください","update_desktop":"デスクトップでは完全なパッケージを再ダウンロードしてください","update_checking":"確認中…","tone_desktop":"デスクトップはシステムの色に従います","tone_low":"OS バージョンが低く自動取得に対応していません","clear_fail":"—"}};
   var ALIAS = {"zh":"zh-CN","zh-cn":"zh-CN","zh-hans":"zh-CN","zh-tw":"zh-TW","zh-hk":"zh-TW","zh-hant":"zh-TW","en":"en","en-us":"en","en-gb":"en","ja":"ja","ja-jp":"ja"};
   var LANG_KEY = "wow.upscale.lang";
   var root = document.documentElement;
@@ -605,9 +605,24 @@ body {
   color: var(--secondary, #8e8e93); text-align: center;
 }
 .st-dlg-n:empty { display: none; }
-.st-dlg-btns { display: flex; gap: 10px; }
+.st-dlg-prog { margin: 4px 0 16px; }
+.st-dlg-prog[hidden] { display: none; }
+.st-dlg-track {
+  height: 6px; border-radius: 3px; overflow: hidden;
+  background: var(--tertiary, #f2f3f5);
+}
+.st-dlg-fill {
+  display: block; height: 100%; width: 0;
+  border-radius: 3px; background: var(--accent, #0a84ff);
+  transition: width 0.3s ease;
+}
+.st-dlg-prog-t {
+  margin: 8px 0 0; font-size: 12.5px; line-height: 1.4;
+  color: var(--secondary, #8e8e93); text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .st-dlg-btn {
-  flex: 1 1 0; min-height: 44px; padding: 0 10px;
+  display: block; width: 100%; min-height: 44px; padding: 0 10px;
   font: inherit; font-size: 15px; font-weight: 600;
   color: var(--text, #1a1c1f);
   background: var(--tertiary, #f2f3f5);
@@ -615,7 +630,18 @@ body {
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .st-dlg-btn:active { filter: brightness(0.94); }
+.st-dlg-btn[disabled] { opacity: 0.55; cursor: default; filter: none; }
 .st-dlg-primary { color: #fff; background: var(--accent, #0a84ff); }
+.st-dlg-sub { display: flex; gap: 10px; margin-top: 10px; }
+.st-dlg-link {
+  flex: 1 1 0; min-height: 38px; padding: 0 4px;
+  font: inherit; font-size: 13px; font-weight: 500;
+  color: var(--secondary, #8e8e93);
+  background: transparent; border: 0; border-radius: 8px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-dlg-link:active { opacity: 0.65; }
+.st-dlg-link[hidden] { display: none; }
 
 /* 支持开发页：顶上一条实心主题色横幅，下面一张收款码卡片。
    横幅不用渐变：强调色会跟着动态色彩换，写死的第二档颜色会打架。 */
@@ -1087,9 +1113,14 @@ body {
     <h3 class="st-dlg-h" id="st-dlg-title">发现新版本</h3>
     <p class="st-dlg-p" id="st-dlg-p"></p>
     <p class="st-dlg-n" id="st-dlg-n"></p>
-    <div class="st-dlg-btns">
-      <button type="button" class="st-dlg-btn" id="st-dlg-later">稍后安装</button>
-      <button type="button" class="st-dlg-btn st-dlg-primary" id="st-dlg-now">立刻安装</button>
+    <div class="st-dlg-prog" id="st-dlg-prog" hidden>
+      <div class="st-dlg-track"><span class="st-dlg-fill" id="st-dlg-fill"></span></div>
+      <p class="st-dlg-prog-t" id="st-dlg-prog-t"></p>
+    </div>
+    <button type="button" class="st-dlg-btn st-dlg-primary" id="st-dlg-now">立刻安装</button>
+    <div class="st-dlg-sub">
+      <button type="button" class="st-dlg-link" id="st-dlg-later">稍后安装</button>
+      <button type="button" class="st-dlg-link" id="st-dlg-skip">跳过此版本</button>
     </div>
   </div>
 </div>
@@ -1560,9 +1591,10 @@ body {
   }
 
   /* 检查更新
-     安卓版拉站点的 /dl/upscale.json 比 versionCode。手动点这一行只查不装：
-     查到新版就把结果显示在行尾，再点一次才开始下载，下完叫系统安装器。
-     桌面版没有这条原生通道，只能提示去下完整包。 */
+     安卓版拉站点的 /dl/upscale.json 比 versionCode。查到新版就弹更新弹窗，
+     弹窗是纯视图：下载/校验/安装由原生线程跑，这里只把 phase 翻译成界面，
+     关掉弹窗不取消下载，再打开看到的就是当下真实状态（学 Pixiv-Shaft 的
+     UpdateBottomSheet）。桌面版没有原生通道，只能提示去下完整包。 */
   var upRow = document.getElementById("st-update");
   var upVal = document.getElementById("st-update-val");
   var appVer = "";
@@ -1572,30 +1604,74 @@ body {
   } catch (e) {}
   if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
 
-  var updating = false;
-  var installVer = "";
   var canUpdate = !!(window.WowNative && typeof window.WowNative.checkUpdate === "function");
-  /* 打开应用后自动查一次。成功失败都不弹 toast，查到新版才弹窗 */
   var autoChecking = false;
-  var pending = null;
+  /* 下载活在原生线程，弹窗随时可开可关；这份状态是唯一真源，
+     phase: idle / found / downloading / verifying / done / failed */
+  var up = { phase: "idle", rel: null, pct: 0, version: "", where: "", msg: "" };
+  var SKIP_KEY = "wow.upscale.skipVer";
 
   var dlg = document.getElementById("st-dlg");
   var dlgPushed = false;
   var skipPop = 0;
 
-  function showDlg(d) {
-    if (!dlg) return;
-    var h = document.getElementById("st-dlg-title");
-    var p = document.getElementById("st-dlg-p");
-    var n = document.getElementById("st-dlg-n");
-    if (h) h.textContent = tr("dlg_found", { v: d.versionName || "" });
-    if (p) p.textContent = tr("dlg_current", { v: d.currentName || appVer });
-    if (n) n.textContent = d.notes || "";
+  function skippedVersion() {
+    try { return window.localStorage.getItem(SKIP_KEY) || ""; } catch (e) { return ""; }
+  }
+  function skipVersion(v) {
+    try { window.localStorage.setItem(SKIP_KEY, v || ""); } catch (e) {}
+  }
+
+  /* 把 up 状态翻译成弹窗界面。进度每秒推多次，只在 phase 变时重置按钮文案。 */
+  function renderDlg() {
+    if (!dlg || dlg.hidden) return;
+    var title = document.getElementById("st-dlg-title");
+    var para = document.getElementById("st-dlg-p");
+    var notes = document.getElementById("st-dlg-n");
+    var prog = document.getElementById("st-dlg-prog");
+    var fill = document.getElementById("st-dlg-fill");
+    var progT = document.getElementById("st-dlg-prog-t");
+    var now = document.getElementById("st-dlg-now");
+    var later = document.getElementById("st-dlg-later");
+    var skip = document.getElementById("st-dlg-skip");
+    var v = up.version || (up.rel && up.rel.versionName) || "";
+    if (title) title.textContent = tr("dlg_found", { v: v });
+    if (para) para.textContent = tr("dlg_current", { v: (up.rel && up.rel.currentName) || appVer });
+    if (notes) notes.textContent = (up.rel && up.rel.notes) || "";
+
+    var showProg = up.phase === "downloading" || up.phase === "verifying";
+    if (prog) prog.hidden = !showProg;
+    if (showProg && fill) fill.style.width = Math.max(0, Math.min(100, up.pct)) + "%";
+    if (showProg && progT) {
+      progT.textContent = up.phase === "verifying"
+        ? tr("update_verifying", { v: v })
+        : tr("update_downloading", { v: v, p: up.pct });
+    }
+    /* 下载开始后「跳过此版本」就不再是有意义的下一步 */
+    if (skip) skip.hidden = up.phase !== "found";
+
+    var label = "install_now";
+    var enabled = true;
+    if (up.phase === "downloading") { label = "update_downloading"; enabled = false; }
+    else if (up.phase === "verifying") { label = "update_verifying"; enabled = false; }
+    else if (up.phase === "done") { label = "update_installing"; enabled = false; }
+    else if (up.phase === "failed") { label = "update_redownload"; enabled = true; }
+    if (now) {
+      now.textContent = (label === "update_downloading" || label === "update_verifying")
+        ? tr(label, { v: v, p: up.pct }) : tr(label, { v: v });
+      now.disabled = !enabled;
+    }
+    if (later) later.hidden = up.phase === "done";
+  }
+
+  function showDlg() {
+    if (!dlg || !dlg.hidden) { renderDlg(); return; }
     /* 弹窗占一层历史，安卓返回键先关弹窗，不会直接退出页面 */
     if (!dlgPushed) {
       try { history.pushState({ wowDialog: 1 }, ""); dlgPushed = true; } catch (e) {}
     }
     dlg.hidden = false;
+    renderDlg();
   }
   function hideDlg(consume) {
     if (!dlg) return;
@@ -1607,14 +1683,18 @@ body {
     }
   }
 
+  function resetUp() {
+    up.phase = "idle"; up.rel = null; up.pct = 0; up.version = ""; up.where = ""; up.msg = "";
+  }
+
   window.__wowUpdate = function (ev) {
     if (!ev || !ev.type) return;
     var d = ev.data || {};
     if (ev.type === "check") {
       var auto = autoChecking;
       autoChecking = false;
-      updating = false;
       if (!d.hasUpdate) {
+        resetUp();
         if (upVal) upVal.textContent = tr("update_latest_v", { v: d.currentName || appVer });
         if (!auto) toast(tr("update_latest_toast", { v: d.currentName || appVer }));
         /* 已经是最新了。之前下的包、或者下到一半的残包，留着纯占地方，
@@ -1623,23 +1703,31 @@ body {
         return;
       }
       if (upVal) upVal.textContent = tr("update_found_short", { v: d.versionName });
-      pending = d;
-      /* 手动点检查：只把结果写在行尾，等用户再点一次才下载，不弹窗也不占屏。
-         启动时的自动检查才弹「稍后安装 / 立刻安装」，那时用户没在等结果。 */
-      if (auto) showDlg(d);
-      else toast(tr("update_found", { v: d.versionName }));
+      up.phase = "found"; up.rel = d; up.pct = 0; up.version = d.versionName || "";
+      up.where = ""; up.msg = "";
+      /* 手动点检查更新也弹窗；自动检查尊重「跳过此版本」 */
+      if (auto && skippedVersion() === d.versionName) return;
+      showDlg();
       return;
     }
     if (ev.type === "progress") {
       var pct = d.total > 0 ? Math.min(99, Math.round(d.got * 100 / d.total)) : 0;
+      if (up.phase !== "downloading" && up.phase !== "verifying") {
+        up.phase = "downloading"; up.pct = 0;
+      }
+      up.pct = pct;
       if (upVal) upVal.textContent = pct + "%";
+      renderDlg();
       return;
     }
     if (ev.type === "downloaded") {
-      if (upVal) upVal.textContent = tr("update_installing", { v: d.versionName || installVer });
+      up.phase = "done"; up.pct = 100;
+      up.version = d.versionName || installVer || up.version;
+      if (upVal) upVal.textContent = tr("update_installing", { v: up.version });
+      renderDlg();
       /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位 */
       setTimeout(function () {
-        updating = false;
+        resetUp();
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
       }, 8000);
       return;
@@ -1647,8 +1735,9 @@ body {
     if (ev.type === "error") {
       var quiet = autoChecking;
       autoChecking = false;
-      updating = false;
+      up.phase = "failed"; up.where = d.where || ""; up.msg = d.message || "";
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      renderDlg();
       /* 自动检查失败不弹提示（多半只是没网），手动点才提示；
          检查阶段的报错一律指向网络，native 的原始信息不必外露 */
       if (!quiet) {
@@ -1659,26 +1748,28 @@ body {
     }
   };
 
-  /* 弹窗按钮：稍后装只收起（边上的更新仍留着，随时能再点），
-     立刻装才开始下载；点遮罩也算稍后 */
   function startDownload(d) {
-    if (!d || updating) return;
-    updating = true;
-    pending = null;
+    if (!d || up.phase === "downloading" || up.phase === "verifying") return;
+    up.phase = "downloading"; up.pct = 0; up.rel = d; up.version = d.versionName || "";
+    up.where = ""; up.msg = "";
     installVer = d.versionName || "";
+    skipVersion("");  /* 主动下载新版就清掉旧的跳过记录 */
     if (upVal) upVal.textContent = "0%";
+    renderDlg();
     try {
       /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装 */
       window.WowNative.downloadUpdate(d.url || "", d.sha256 || "", d.size || 0, d.versionCode || 0);
     } catch (e) {
-      updating = false;
+      up.phase = "failed"; up.where = "download"; up.msg = "nocall";
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      renderDlg();
       toast(tr("update_dl_nocall"));
     }
   }
 
   var laterBtn = document.getElementById("st-dlg-later");
   var nowBtn = document.getElementById("st-dlg-now");
+  var skipBtn = document.getElementById("st-dlg-skip");
   if (dlg) {
     dlg.addEventListener("click", function (e) {
       if (e.target === dlg) laterBtn && laterBtn.click();
@@ -1687,31 +1778,41 @@ body {
   if (laterBtn) {
     laterBtn.addEventListener("click", function () {
       hideDlg(true);
-      if (pending && upVal) upVal.textContent = tr("update_found_short", { v: pending.versionName });
+      if (up.rel && upVal) upVal.textContent = tr("update_found_short", { v: up.version });
+    });
+  }
+  if (skipBtn) {
+    skipBtn.addEventListener("click", function () {
+      var v = up.version || (up.rel && up.rel.versionName) || "";
+      skipVersion(v);
+      hideDlg(true);
+      toast(tr("update_skipped"));
+      if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
     });
   }
   if (nowBtn) {
     nowBtn.addEventListener("click", function () {
-      var d = pending;
-      hideDlg(true);
-      startDownload(d);
+      var d = up.rel;
+      /* 失败态点主按钮 = 重新下载；其余态开始下载 */
+      if (d) startDownload(d);
     });
   }
 
   if (upRow) {
     upRow.addEventListener("click", function () {
-      if (updating) { toast(tr("update_busy")); return; }
+      if (up.phase === "downloading" || up.phase === "verifying") { toast(tr("update_busy")); return; }
       if (!canUpdate) { toast(tr("update_desktop")); return; }
-      /* 已经查到新版：这一次点击才开始下载，下载进度仍然显示在行尾 */
-      if (pending) { startDownload(pending); return; }
+      /* 已查到新版或已下载/失败：再点这一行重新打开弹窗，看到的是真实状态 */
+      if (up.rel && (up.phase === "found" || up.phase === "done" || up.phase === "failed")) {
+        showDlg();
+        return;
+      }
       if (navigator.onLine === false) { toast(tr("update_check_fail")); return; }
       autoChecking = false;
-      updating = true;
       if (upVal) upVal.textContent = tr("update_checking");
       try {
         window.WowNative.checkUpdate();
       } catch (e) {
-        updating = false;
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
         toast(tr("update_check_fail"));
       }

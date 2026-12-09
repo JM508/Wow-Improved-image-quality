@@ -267,9 +267,24 @@ const SETTINGS_CSS = `
   color: var(--secondary, #8e8e93); text-align: center;
 }
 .st-dlg-n:empty { display: none; }
-.st-dlg-btns { display: flex; gap: 10px; }
+.st-dlg-prog { margin: 4px 0 16px; }
+.st-dlg-prog[hidden] { display: none; }
+.st-dlg-track {
+  height: 6px; border-radius: 3px; overflow: hidden;
+  background: var(--tertiary, #f2f3f5);
+}
+.st-dlg-fill {
+  display: block; height: 100%; width: 0;
+  border-radius: 3px; background: var(--accent, #0a84ff);
+  transition: width 0.3s ease;
+}
+.st-dlg-prog-t {
+  margin: 8px 0 0; font-size: 12.5px; line-height: 1.4;
+  color: var(--secondary, #8e8e93); text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .st-dlg-btn {
-  flex: 1 1 0; min-height: 44px; padding: 0 10px;
+  display: block; width: 100%; min-height: 44px; padding: 0 10px;
   font: inherit; font-size: 15px; font-weight: 600;
   color: var(--text, #1a1c1f);
   background: var(--tertiary, #f2f3f5);
@@ -277,7 +292,18 @@ const SETTINGS_CSS = `
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .st-dlg-btn:active { filter: brightness(0.94); }
+.st-dlg-btn[disabled] { opacity: 0.55; cursor: default; filter: none; }
 .st-dlg-primary { color: #fff; background: var(--accent, #0a84ff); }
+.st-dlg-sub { display: flex; gap: 10px; margin-top: 10px; }
+.st-dlg-link {
+  flex: 1 1 0; min-height: 38px; padding: 0 4px;
+  font: inherit; font-size: 13px; font-weight: 500;
+  color: var(--secondary, #8e8e93);
+  background: transparent; border: 0; border-radius: 8px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-dlg-link:active { opacity: 0.65; }
+.st-dlg-link[hidden] { display: none; }
 
 /* 支持开发页：顶上一条实心主题色横幅，下面一张收款码卡片。
    横幅不用渐变：强调色会跟着动态色彩换，写死的第二档颜色会打架。 */
@@ -663,9 +689,14 @@ ${aboutList}
     <h3 class="st-dlg-h" id="st-dlg-title">发现新版本</h3>
     <p class="st-dlg-p" id="st-dlg-p"></p>
     <p class="st-dlg-n" id="st-dlg-n"></p>
-    <div class="st-dlg-btns">
-      <button type="button" class="st-dlg-btn" id="st-dlg-later">稍后安装</button>
-      <button type="button" class="st-dlg-btn st-dlg-primary" id="st-dlg-now">立刻安装</button>
+    <div class="st-dlg-prog" id="st-dlg-prog" hidden>
+      <div class="st-dlg-track"><span class="st-dlg-fill" id="st-dlg-fill"></span></div>
+      <p class="st-dlg-prog-t" id="st-dlg-prog-t"></p>
+    </div>
+    <button type="button" class="st-dlg-btn st-dlg-primary" id="st-dlg-now">立刻安装</button>
+    <div class="st-dlg-sub">
+      <button type="button" class="st-dlg-link" id="st-dlg-later">稍后安装</button>
+      <button type="button" class="st-dlg-link" id="st-dlg-skip">跳过此版本</button>
     </div>
   </div>
 </div>
@@ -1136,9 +1167,10 @@ const SETTINGS_JS = `
   }
 
   /* 检查更新
-     安卓版拉站点的 /dl/upscale.json 比 versionCode。手动点这一行只查不装：
-     查到新版就把结果显示在行尾，再点一次才开始下载，下完叫系统安装器。
-     桌面版没有这条原生通道，只能提示去下完整包。 */
+     安卓版拉站点的 /dl/upscale.json 比 versionCode。查到新版就弹更新弹窗，
+     弹窗是纯视图：下载/校验/安装由原生线程跑，这里只把 phase 翻译成界面，
+     关掉弹窗不取消下载，再打开看到的就是当下真实状态（学 Pixiv-Shaft 的
+     UpdateBottomSheet）。桌面版没有原生通道，只能提示去下完整包。 */
   var upRow = document.getElementById("st-update");
   var upVal = document.getElementById("st-update-val");
   var appVer = "";
@@ -1148,30 +1180,74 @@ const SETTINGS_JS = `
   } catch (e) {}
   if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
 
-  var updating = false;
-  var installVer = "";
   var canUpdate = !!(window.WowNative && typeof window.WowNative.checkUpdate === "function");
-  /* 打开应用后自动查一次。成功失败都不弹 toast，查到新版才弹窗 */
   var autoChecking = false;
-  var pending = null;
+  /* 下载活在原生线程，弹窗随时可开可关；这份状态是唯一真源，
+     phase: idle / found / downloading / verifying / done / failed */
+  var up = { phase: "idle", rel: null, pct: 0, version: "", where: "", msg: "" };
+  var SKIP_KEY = "wow.upscale.skipVer";
 
   var dlg = document.getElementById("st-dlg");
   var dlgPushed = false;
   var skipPop = 0;
 
-  function showDlg(d) {
-    if (!dlg) return;
-    var h = document.getElementById("st-dlg-title");
-    var p = document.getElementById("st-dlg-p");
-    var n = document.getElementById("st-dlg-n");
-    if (h) h.textContent = tr("dlg_found", { v: d.versionName || "" });
-    if (p) p.textContent = tr("dlg_current", { v: d.currentName || appVer });
-    if (n) n.textContent = d.notes || "";
+  function skippedVersion() {
+    try { return window.localStorage.getItem(SKIP_KEY) || ""; } catch (e) { return ""; }
+  }
+  function skipVersion(v) {
+    try { window.localStorage.setItem(SKIP_KEY, v || ""); } catch (e) {}
+  }
+
+  /* 把 up 状态翻译成弹窗界面。进度每秒推多次，只在 phase 变时重置按钮文案。 */
+  function renderDlg() {
+    if (!dlg || dlg.hidden) return;
+    var title = document.getElementById("st-dlg-title");
+    var para = document.getElementById("st-dlg-p");
+    var notes = document.getElementById("st-dlg-n");
+    var prog = document.getElementById("st-dlg-prog");
+    var fill = document.getElementById("st-dlg-fill");
+    var progT = document.getElementById("st-dlg-prog-t");
+    var now = document.getElementById("st-dlg-now");
+    var later = document.getElementById("st-dlg-later");
+    var skip = document.getElementById("st-dlg-skip");
+    var v = up.version || (up.rel && up.rel.versionName) || "";
+    if (title) title.textContent = tr("dlg_found", { v: v });
+    if (para) para.textContent = tr("dlg_current", { v: (up.rel && up.rel.currentName) || appVer });
+    if (notes) notes.textContent = (up.rel && up.rel.notes) || "";
+
+    var showProg = up.phase === "downloading" || up.phase === "verifying";
+    if (prog) prog.hidden = !showProg;
+    if (showProg && fill) fill.style.width = Math.max(0, Math.min(100, up.pct)) + "%";
+    if (showProg && progT) {
+      progT.textContent = up.phase === "verifying"
+        ? tr("update_verifying", { v: v })
+        : tr("update_downloading", { v: v, p: up.pct });
+    }
+    /* 下载开始后「跳过此版本」就不再是有意义的下一步 */
+    if (skip) skip.hidden = up.phase !== "found";
+
+    var label = "install_now";
+    var enabled = true;
+    if (up.phase === "downloading") { label = "update_downloading"; enabled = false; }
+    else if (up.phase === "verifying") { label = "update_verifying"; enabled = false; }
+    else if (up.phase === "done") { label = "update_installing"; enabled = false; }
+    else if (up.phase === "failed") { label = "update_redownload"; enabled = true; }
+    if (now) {
+      now.textContent = (label === "update_downloading" || label === "update_verifying")
+        ? tr(label, { v: v, p: up.pct }) : tr(label, { v: v });
+      now.disabled = !enabled;
+    }
+    if (later) later.hidden = up.phase === "done";
+  }
+
+  function showDlg() {
+    if (!dlg || !dlg.hidden) { renderDlg(); return; }
     /* 弹窗占一层历史，安卓返回键先关弹窗，不会直接退出页面 */
     if (!dlgPushed) {
       try { history.pushState({ wowDialog: 1 }, ""); dlgPushed = true; } catch (e) {}
     }
     dlg.hidden = false;
+    renderDlg();
   }
   function hideDlg(consume) {
     if (!dlg) return;
@@ -1183,14 +1259,18 @@ const SETTINGS_JS = `
     }
   }
 
+  function resetUp() {
+    up.phase = "idle"; up.rel = null; up.pct = 0; up.version = ""; up.where = ""; up.msg = "";
+  }
+
   window.__wowUpdate = function (ev) {
     if (!ev || !ev.type) return;
     var d = ev.data || {};
     if (ev.type === "check") {
       var auto = autoChecking;
       autoChecking = false;
-      updating = false;
       if (!d.hasUpdate) {
+        resetUp();
         if (upVal) upVal.textContent = tr("update_latest_v", { v: d.currentName || appVer });
         if (!auto) toast(tr("update_latest_toast", { v: d.currentName || appVer }));
         /* 已经是最新了。之前下的包、或者下到一半的残包，留着纯占地方，
@@ -1199,23 +1279,31 @@ const SETTINGS_JS = `
         return;
       }
       if (upVal) upVal.textContent = tr("update_found_short", { v: d.versionName });
-      pending = d;
-      /* 手动点检查：只把结果写在行尾，等用户再点一次才下载，不弹窗也不占屏。
-         启动时的自动检查才弹「稍后安装 / 立刻安装」，那时用户没在等结果。 */
-      if (auto) showDlg(d);
-      else toast(tr("update_found", { v: d.versionName }));
+      up.phase = "found"; up.rel = d; up.pct = 0; up.version = d.versionName || "";
+      up.where = ""; up.msg = "";
+      /* 手动点检查更新也弹窗；自动检查尊重「跳过此版本」 */
+      if (auto && skippedVersion() === d.versionName) return;
+      showDlg();
       return;
     }
     if (ev.type === "progress") {
       var pct = d.total > 0 ? Math.min(99, Math.round(d.got * 100 / d.total)) : 0;
+      if (up.phase !== "downloading" && up.phase !== "verifying") {
+        up.phase = "downloading"; up.pct = 0;
+      }
+      up.pct = pct;
       if (upVal) upVal.textContent = pct + "%";
+      renderDlg();
       return;
     }
     if (ev.type === "downloaded") {
-      if (upVal) upVal.textContent = tr("update_installing", { v: d.versionName || installVer });
+      up.phase = "done"; up.pct = 100;
+      up.version = d.versionName || installVer || up.version;
+      if (upVal) upVal.textContent = tr("update_installing", { v: up.version });
+      renderDlg();
       /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位 */
       setTimeout(function () {
-        updating = false;
+        resetUp();
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
       }, 8000);
       return;
@@ -1223,8 +1311,9 @@ const SETTINGS_JS = `
     if (ev.type === "error") {
       var quiet = autoChecking;
       autoChecking = false;
-      updating = false;
+      up.phase = "failed"; up.where = d.where || ""; up.msg = d.message || "";
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      renderDlg();
       /* 自动检查失败不弹提示（多半只是没网），手动点才提示；
          检查阶段的报错一律指向网络，native 的原始信息不必外露 */
       if (!quiet) {
@@ -1235,26 +1324,28 @@ const SETTINGS_JS = `
     }
   };
 
-  /* 弹窗按钮：稍后装只收起（边上的更新仍留着，随时能再点），
-     立刻装才开始下载；点遮罩也算稍后 */
   function startDownload(d) {
-    if (!d || updating) return;
-    updating = true;
-    pending = null;
+    if (!d || up.phase === "downloading" || up.phase === "verifying") return;
+    up.phase = "downloading"; up.pct = 0; up.rel = d; up.version = d.versionName || "";
+    up.where = ""; up.msg = "";
     installVer = d.versionName || "";
+    skipVersion("");  /* 主动下载新版就清掉旧的跳过记录 */
     if (upVal) upVal.textContent = "0%";
+    renderDlg();
     try {
       /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装 */
       window.WowNative.downloadUpdate(d.url || "", d.sha256 || "", d.size || 0, d.versionCode || 0);
     } catch (e) {
-      updating = false;
+      up.phase = "failed"; up.where = "download"; up.msg = "nocall";
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+      renderDlg();
       toast(tr("update_dl_nocall"));
     }
   }
 
   var laterBtn = document.getElementById("st-dlg-later");
   var nowBtn = document.getElementById("st-dlg-now");
+  var skipBtn = document.getElementById("st-dlg-skip");
   if (dlg) {
     dlg.addEventListener("click", function (e) {
       if (e.target === dlg) laterBtn && laterBtn.click();
@@ -1263,31 +1354,41 @@ const SETTINGS_JS = `
   if (laterBtn) {
     laterBtn.addEventListener("click", function () {
       hideDlg(true);
-      if (pending && upVal) upVal.textContent = tr("update_found_short", { v: pending.versionName });
+      if (up.rel && upVal) upVal.textContent = tr("update_found_short", { v: up.version });
+    });
+  }
+  if (skipBtn) {
+    skipBtn.addEventListener("click", function () {
+      var v = up.version || (up.rel && up.rel.versionName) || "";
+      skipVersion(v);
+      hideDlg(true);
+      toast(tr("update_skipped"));
+      if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
     });
   }
   if (nowBtn) {
     nowBtn.addEventListener("click", function () {
-      var d = pending;
-      hideDlg(true);
-      startDownload(d);
+      var d = up.rel;
+      /* 失败态点主按钮 = 重新下载；其余态开始下载 */
+      if (d) startDownload(d);
     });
   }
 
   if (upRow) {
     upRow.addEventListener("click", function () {
-      if (updating) { toast(tr("update_busy")); return; }
+      if (up.phase === "downloading" || up.phase === "verifying") { toast(tr("update_busy")); return; }
       if (!canUpdate) { toast(tr("update_desktop")); return; }
-      /* 已经查到新版：这一次点击才开始下载，下载进度仍然显示在行尾 */
-      if (pending) { startDownload(pending); return; }
+      /* 已查到新版或已下载/失败：再点这一行重新打开弹窗，看到的是真实状态 */
+      if (up.rel && (up.phase === "found" || up.phase === "done" || up.phase === "failed")) {
+        showDlg();
+        return;
+      }
       if (navigator.onLine === false) { toast(tr("update_check_fail")); return; }
       autoChecking = false;
-      updating = true;
       if (upVal) upVal.textContent = tr("update_checking");
       try {
         window.WowNative.checkUpdate();
       } catch (e) {
-        updating = false;
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
         toast(tr("update_check_fail"));
       }
