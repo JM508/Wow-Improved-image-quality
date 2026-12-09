@@ -1,0 +1,757 @@
+/* ══════════════════════════════════════════════════════════════
+   工具页 · 画质提升（2026-11-07 上线，2026-11-08 改版，2026-11-21 改名）
+   ──────────────────────────────────────────────────────────────
+   库：upscalejs v2.1.0（ONNX Runtime Web 1.24 内核，MIT）
+       → /tools/upscale/upscalejs.es.js（ESM，仅在点开始时动态 import）
+   模型：/tools/upscale/models/RealCUGAN/realcugan_2x_nodenoise.onnx（2×，动漫，Real-CUGAN Pro no-denoise）
+        /tools/upscale/models/RealESRGAN/animevideov3_x2_256.onnx（2×，通用，Real-ESRGAN animevideov3）
+   取值依据：与 Pixiv-Shaft 的 upscale 模块一致（Real-CUGAN -n 0 / Real-ESRGAN v3-anime x2）
+   运行环境：/tools/upscale/js/ort-wasm-simd-threaded.wasm
+
+   硬约束（按站点预算与稳定性定的，不要随手改）：
+     · 单线程：numThreads = 1，workerCount = 1。多线程要 COOP+COEP，
+       本站没开（开了会孤立整个站点，影响其它页面）。
+     · 一次只算一张：state.busy 互斥，按钮直接禁用，避免并发把内存打爆。
+     · 算完调用 release() + terminate()，并 close() 掉所有 ImageBitmap，
+       下次再建新实例。wasm 线性内存只增不缩，这块内存不会立刻还给系统，
+       会留在页面里给下一张复用，进程退出时才收回。
+       模型文件走浏览器 HTTP 缓存，重建不重新下载。
+     · 入口不设长边上限（分块推理，峰值内存只跟单块尺寸有关），
+       代价是超大图输出尺寸大、耗时线性上涨，仍可能吃满设备内存。
+
+   CSP：script-src 需 'wasm-unsafe-eval'，worker-src 需 blob:
+       （库用 Blob URL 起 worker）。见 static/_headers。
+   动态文案（进度 / 尺寸 / 报错）走中文，与各游戏内的动态提示同一口径。
+   ══════════════════════════════════════════════════════════════ */
+(function () {
+  "use strict";
+
+  var LIB_PATH = "/tools/upscale/upscalejs.es.js";
+  /* 必须是「绝对 URL」而不是 /tools/... 这种站内路径：
+     库在 Blob worker 里用 import() 加载 ort-wasm-simd-threaded.mjs，
+     blob: 上下文里解析不了以 / 开头的模块说明符。 */
+  var BASE = new URL("/tools/upscale/", window.location.href).href;
+  /* 入口不设长边上限：模型是分块推理的，峰值内存只跟单块尺寸有关，跟整图多大无关，
+     所以原图多大就按多大算。代价是块数变多、耗时线性上涨，故只按块数如实报耗时。 */
+  var FACTOR = { RealESRGAN: 4, RealCUGAN: 2 };       // animevideov3 这个 ONNX 是 x4（256→1024），CUGAN 是 up2x
+  var TILE = { RealESRGAN: 256, RealCUGAN: 384 };     // 模型分块边长，用于估时（CUGAN 整图一块，避免接缝）
+  var MAX_FILE_MB = 20;
+  var SPEED_KEY = "wow-tool-speed-v1";         // { "6B": 每块毫秒, "RealCUGAN": 每块毫秒 }
+  var PRE_PCT = 22;                            // 进度条前 22% 给「下载运行环境与模型」，剩下给计算
+
+  var root = document.getElementById("tool-upscale");
+  if (!root) return;
+
+  var drop = document.getElementById("tol-drop");
+  var fileInput = document.getElementById("tol-file");
+  var fileInfo = document.getElementById("tol-fileinfo");
+  var runBtn = document.getElementById("tol-run");
+  var progWrap = document.getElementById("tol-prog");
+  var bar = document.getElementById("tol-bar");
+  var statusEl = document.getElementById("tol-status");
+  var tipEl = document.getElementById("tol-tip");
+  var outCard = document.getElementById("tol-outcard");
+  var canvas = document.getElementById("tol-canvas");
+  var dimsEl = document.getElementById("tol-dims");
+  var dlLink = document.getElementById("tol-dl");
+  var previewEl = document.getElementById("tol-preview");
+
+  /* 版本号：跟着 tools.js 的 ?v= 走，库改动后不会吃一年强缓存 */
+  var ver = "";
+  try {
+    var self0 = document.currentScript;
+    var src = self0 ? self0.src : "";
+    var m = /[?&]v=([^&]+)/.exec(src);
+    if (m) ver = m[1];
+  } catch (e) { /* 拿不到就退回无版本 URL */ }
+
+  var state = {
+    bitmap: null,      // 当前选中的原图（ImageBitmap）
+    name: "image",
+    model: "RealCUGAN",
+    busy: false,
+    upscaler: null,
+    upModel: "",
+    outUrl: "",
+    inW: 0,
+    inH: 0,
+    lastMs: 0,         // 最近一次真实耗时（毫秒），导出日志里带上
+    lastTiles: 0,
+    lastSize: "",
+    lastModel: ""
+  };
+
+  function say(text) { if (statusEl) statusEl.textContent = text; }
+  function tip(text) {
+    if (!tipEl) return;
+    tipEl.textContent = text || "";
+    tipEl.hidden = !text;
+  }
+  function progress(pct, show) {
+    if (!progWrap) return;
+    progWrap.hidden = !show;
+    if (show && bar) bar.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  }
+  /* 计算期间别让屏幕熄灭：一旦熄屏，系统会把后台的页面冻住，
+     进度条就像卡死一样，实测同一个模型能多等好几倍时间。 */
+  function busy(on) {
+    if (window.WowNative && typeof window.WowNative.setBusy === "function") {
+      try { window.WowNative.setBusy(!!on); } catch (e) {}
+    }
+  }
+  function stopTimer() {
+    if (state.timer) { clearInterval(state.timer); state.timer = 0; }
+    state.progress = 0;
+  }
+  /* 离开页面时把计时器和常亮一起收掉，免得后台还挂着 */
+  window.addEventListener("pagehide", function () { stopTimer(); busy(false); });
+
+  /* 通知栏进度（安卓版，设置里可关）：节流到最多 1 秒一次，
+     百分比为 -1 时表示「收掉通知」。没有原生接口的环境直接忽略。 */
+  var lastNotify = 0;
+  function notify(pct) {
+    if (window.WowNative && typeof window.WowNative.notifyProgress === "function") {
+      var t = Date.now();
+      if (pct >= 0 && pct < 100 && t - lastNotify < 1000) return;
+      lastNotify = t;
+      try { window.WowNative.notifyProgress(pct, "画质提升"); } catch (e) {}
+      return;
+    }
+    if (window.__wowNotify && typeof window.__wowNotify === "function") {
+      try { window.__wowNotify(pct); } catch (e) {}
+    }
+  }
+  function humanSize(bytes) {
+    if (bytes >= 1048576) return (Math.round(bytes / 104857.6) / 10) + " MB";
+    return Math.round(bytes / 1024) + " KB";
+  }
+
+  /* ── 运行环境预热（2026-11-21）────────────────────────────
+     两个老问题：模型下载慢、进度条一格一格地跳（25% 一跳）。
+     模型走 CDN 且带一年强缓存，首访那十几 MB 省不掉；能做的是
+       ① 选好图就在后台开始下，把「看说明的时间」用来下载；
+       ② 自己用流式 fetch 读字节，进度按真实字节连续走，
+          不再等库在 worker 里下完才从 0 直接跳到下一档。
+     库随后仍会 fetch 同一批 URL，命中 HTTP 缓存不再走网络。 */
+  var WARM = {
+    RealESRGAN: [
+      "upscalejs.es.js",
+      "js/ort-wasm-simd-threaded.mjs",
+      "js/ort-wasm-simd-threaded.wasm",
+      "models/RealESRGAN/animevideov3_x2_256.onnx"
+    ],
+    RealCUGAN: [
+      "upscalejs.es.js",
+      "js/ort-wasm-simd-threaded.mjs",
+      "js/ort-wasm-simd-threaded.wasm",
+      "models/RealCUGAN/realcugan_2x_nodenoise.onnx"
+    ]
+  };
+  var warmed = {};                    // model -> Promise（同一模型只下一次）
+
+  /* 读一个文件并按字节回调；拿不到 content-length 就按「读完算 1」处理 */
+  function bytesDone(url, onBytes) {
+    return fetch(url, { cache: "force-cache" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      var total = Number(r.headers.get("content-length") || 0);
+      if (!r.body || typeof r.body.getReader !== "function") {
+        return r.arrayBuffer().then(function () { onBytes(1, 1); });
+      }
+      var reader = r.body.getReader();
+      var got = 0;
+      function pump() {
+        return reader.read().then(function (x) {
+          if (x.done) return;
+          got += x.value.length;
+          onBytes(got, total || 1);
+          return pump();
+        });
+      }
+      return pump();
+    });
+  }
+
+  function warmModel(model, onPct) {
+    if (warmed[model]) return warmed[model];
+    var files = WARM[model] || [];
+    var Q = ver ? "?v=" + ver : "";
+    var parts = [];
+    for (var i = 0; i < files.length; i++) parts.push(0);
+    /* 并行下：每个文件一条连接，总时长按最慢的那个算，比串行快一倍多 */
+    var report = function () {
+      if (!onPct) return;
+      var s = 0;
+      for (var k = 0; k < parts.length; k++) s += parts[k];
+      onPct(files.length ? Math.min(1, s / files.length) : 1);
+    };
+    var jobs = files.map(function (rel, idx) {
+      return bytesDone(BASE + rel + Q, function (got, total) {
+        parts[idx] = Math.min(1, got / (total || 1));
+        report();
+      }).then(function () { parts[idx] = 1; report(); },
+              function () { parts[idx] = 1; report(); });  // 单个失败不阻断，事后库自己还会再试
+    });
+    warmed[model] = Promise.all(jobs);
+    return warmed[model];
+  }
+
+  /* ── 选图预览（2026-11-21）────────────────────────────────
+     以前选完图只多出一行「1920 × 1080 · 2 MB」，占位区还是那三个字，
+     看不出到底选中了哪张。现在占位区直接换成缩略图，点一下就能重选。 */
+  function clearPreview() {
+    if (!previewEl) return;
+    var old = previewEl.getAttribute("data-url") || "";
+    if (old) { try { URL.revokeObjectURL(old); } catch (e) {} previewEl.removeAttribute("data-url"); }
+    previewEl.removeAttribute("src");
+    previewEl.hidden = true;
+    if (drop) drop.classList.remove("has-img");
+  }
+
+  function showPreview(file) {
+    if (!previewEl) return;
+    clearPreview();
+    var url = URL.createObjectURL(file);
+    previewEl.setAttribute("data-url", url);
+    previewEl.src = url;
+    previewEl.hidden = false;
+    if (drop) drop.classList.add("has-img");
+  }
+
+  /* ── 耗时估算：按上次实测的「每块耗时」换算 ──
+     模型是分块算的（6B 每块 256px，Swin2SR 每块 64px），
+     所以耗时随「块数」增长而不是随像素线性增长，估时按块数算才准。 */
+  function loadSpeed() {
+    try { return JSON.parse(localStorage.getItem(SPEED_KEY) || "{}") || {}; } catch (e) { return {}; }
+  }
+  function saveSpeed(model, ms, tiles) {
+    if (!tiles || !isFinite(ms) || ms <= 0) return;
+    var o = loadSpeed();
+    var per = ms / tiles;
+    o[model] = o[model] ? Math.round(o[model] * 0.6 + per * 0.4) : Math.round(per);
+    try { localStorage.setItem(SPEED_KEY, JSON.stringify(o)); } catch (e) {}
+  }
+  function tilesFor(model, w, h) {
+    var t = TILE[model] || 256;
+    return Math.ceil(w / t) * Math.ceil(h / t);
+  }
+  function estimateText(model, w, h) {
+    var per = loadSpeed()[model];
+    if (!per) return w * h > 4000000 ? "，这张图很大，可能要几分钟" : "";
+    var s = Math.round(tilesFor(model, w, h) * per / 1000);
+    if (s < 4) return "，按上次速度几秒就好";
+    if (s >= 60) return "，按上次速度大约 " + (Math.round(s / 6) / 10) + " 分钟";
+    return "，按上次速度大约 " + s + " 秒";
+  }
+
+  function pickModel() {
+    var el = root.querySelector('input[name="tol-model"]:checked');
+    return el ? el.value : "RealCUGAN";
+  }
+
+  function syncModelUI() {
+    var labels = root.querySelectorAll(".tool-model");
+    for (var i = 0; i < labels.length; i++) {
+      var input = labels[i].querySelector("input");
+      labels[i].classList.toggle("is-on", !!(input && input.checked));
+    }
+    state.model = pickModel();
+    if (state.bitmap && !state.busy) {
+      say("已选好，点「开始提升画质」即可" + estimateText(state.model, state.inW, state.inH));
+      /* 换了模型就顺手预取对应的运行环境与模型文件 */
+      warmModel(state.model);
+    }
+  }
+
+  /* ── 释放 ─────────────────────────────────────────────── */
+  function freeBitmap() {
+    if (state.bitmap) { try { state.bitmap.close(); } catch (e) {} state.bitmap = null; }
+  }
+  function freeCanvas() {
+    if (!canvas) return;
+    canvas.width = 0;
+    canvas.height = 0;
+    if (state.outUrl) { try { URL.revokeObjectURL(state.outUrl); } catch (e) {} state.outUrl = ""; }
+    /* 没有 href 比 href="#" 安全：theme.js 会给所有 a[href^="#"] 挂「页内平滑滚动」
+       监听并 preventDefault，那会把下载拦掉。这里干脆不写 href，等 blob 好了再挂。 */
+    if (dlLink) {
+      dlLink.removeAttribute("href");
+      dlLink.setAttribute("aria-disabled", "true");
+    }
+  }
+  function destroyUpscaler() {
+    var u = state.upscaler;
+    state.upscaler = null;
+    state.upModel = "";
+    if (!u) return Promise.resolve();
+    var released;
+    try { released = u.release(); } catch (e) { released = Promise.resolve(); }
+    return Promise.resolve(released).catch(function () {}).then(function () {
+      try { u.terminate(); } catch (e) {}
+    });
+  }
+
+  /* ── 线程数 ───────────────────────────────────────────
+     2026-12-05 实测过 ORT 的 wasm 多线程：它要 SharedArrayBuffer，得先让页面
+     跨域隔离（COOP + COEP）；隔离一开，线程 worker 的脚本加载被浏览器按
+     ·ERR_BLOCKED_BY_RESPONSE· 拦掉，推理直接卡死（单线程反而正常）。
+     也试过 workerCount=2 并行分块：1024px 只从 97.7s 变到 95.2s，等于没提速，
+     所以这里老实保持单线程，把提速寄托在「别让系统把计算冻住」上。 */
+  var WORKERS = 1;
+
+  /* 供设置页「导出日志」读取最近一次的真实耗时 */
+  window.__wowPerf = function () {
+    return JSON.stringify({
+      crossOriginIsolated: !!window.crossOriginIsolated,
+      threads: WORKERS,
+      cores: (navigator.hardwareConcurrency || 0) | 0,
+      model: state.lastModel || state.upModel || "",
+      lastMs: state.lastMs || 0,
+      lastTiles: state.lastTiles || 0,
+      lastSize: state.lastSize || ""
+    });
+  };
+
+  /* ── 实例（一次一个，模型变了就重建）────────────────── */
+  function getUpscaler(model) {
+    if (state.upscaler && state.upModel === model) return Promise.resolve(state.upscaler);
+    return destroyUpscaler().then(function () {
+      return import(LIB_PATH + (ver ? "?v=" + ver : ""));
+    }).then(function (mod) {
+      var Upscaler = mod.Upscaler || (mod.default && mod.default.Upscaler);
+      if (!Upscaler) throw new Error("放大的库没加载成功");
+      state.upscaler = new Upscaler({
+        base: BASE,
+        model: model,
+        workerCount: WORKERS,
+        numThreads: WORKERS,
+        forceUpscale: true
+      });
+      state.upModel = model;
+      return state.upscaler;
+    });
+  }
+
+  /* ── 选图 ─────────────────────────────────────────────── */
+  function accept(file) {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      say("只支持 JPG / PNG / WebP");
+      return;
+    }
+    if (file.size > MAX_FILE_MB * 1048576) {
+      say("图片太大（超过 " + MAX_FILE_MB + " MB），请先压缩或裁剪");
+      return;
+    }
+    if (typeof createImageBitmap !== "function") {
+      say("这个浏览器不支持本地放大，请换新版 Chrome / Edge / Safari");
+      return;
+    }
+    tip("");
+    freeCanvas();
+    clearPreview();
+    if (outCard) outCard.hidden = true;
+    freeBitmap();
+    state.name = (file.name || "image").replace(/\.[^.]+$/, "");
+
+    /* 不再按尺寸拒绝：原图多大就按多大算。超大图会在解码或计算阶段失败，
+       失败信息照常显示在状态行，不会静默卡住。 */
+    createImageBitmap(file).then(function (bmp) {
+      state.bitmap = bmp;
+      state.inW = bmp.width;
+      state.inH = bmp.height;
+      showPreview(file);
+      /* 选好图就开始后台下运行环境与模型：等读说明、调模型的时间一并下完，
+         点「开始提升画质」时就不用再干等十几 MB。失败无妨，run() 里还会再要一次。
+         原生通道不走 wasm 运行时，模型在 APK 里，不用下载。 */
+      if (!nativeReady()) warmModel(pickModel());
+      if (fileInfo) fileInfo.textContent = bmp.width + " × " + bmp.height + " · " + humanSize(file.size);
+      if (runBtn) runBtn.disabled = false;
+      say("已选好，点「开始提升画质」即可" + estimateText(pickModel(), bmp.width, bmp.height));
+    }).catch(function () {
+      say("这张图读不出来，换一张试试");
+    });
+  }
+
+  /* ── 固定输入尺寸的模型要补边 ────────────────────────────
+     animevideov3 的 ONNX 图输入写死 256×256，图不是 256 整数倍时最后一行/列
+     必须凑满。以前靠库读到透明黑，模型把黑边当真实像素，输出右边、下边会发白
+     （实测 256px 输入右下角 255,255,251，背景本应 244,239,230）。
+     这里用「拉伸最后一列/行」补齐，算完再裁掉，模型看不到黑边。 */
+  var FIXED_TILE = { RealESRGAN: 256 };
+
+  function padForModel(model, bmp) {
+    var t = FIXED_TILE[model];
+    if (!t) return Promise.resolve({ bmp: bmp, w: bmp.width, h: bmp.height });
+    var W = Math.ceil(bmp.width / t) * t, H = Math.ceil(bmp.height / t) * t;
+    if (W === bmp.width && H === bmp.height) {
+      return Promise.resolve({ bmp: bmp, w: bmp.width, h: bmp.height });
+    }
+    var c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    var g = c.getContext("2d");
+    if (!g) return Promise.resolve({ bmp: bmp, w: bmp.width, h: bmp.height });
+    g.drawImage(bmp, 0, 0);
+    if (W > bmp.width) {
+      g.drawImage(bmp, bmp.width - 1, 0, 1, bmp.height, bmp.width, 0, W - bmp.width, bmp.height);
+      if (H > bmp.height) {
+        g.drawImage(bmp, bmp.width - 1, bmp.height - 1, 1, 1,
+                    bmp.width, bmp.height, W - bmp.width, H - bmp.height);
+      }
+    }
+    if (H > bmp.height) {
+      g.drawImage(bmp, 0, bmp.height - 1, bmp.width, 1, 0, bmp.height, bmp.width, H - bmp.height);
+    }
+    return createImageBitmap(c).then(function (nb) {
+      return { bmp: nb, w: bmp.width, h: bmp.height };
+    });
+  }
+
+  /* ── 原生通道（安卓版）──────────────────────────────────
+     安卓壳里有原生 ncnn 推理（Vulkan GPU，参考 Pixiv-Shaft 的实现），
+     比 wasm 单线程 CPU 快一个量级。检测到原生桥就整条走原生，
+     检测不到（网页版 / 老安装包）原样走下面的 wasm 链路。 */
+  function nativeReady() {
+    return !!(window.WowNative
+      && typeof window.WowNative.ncnnStart === "function"
+      && typeof window.WowNative.ncnnResult === "function");
+  }
+
+  /* 输入位图编码成 PNG data URL 交给原生进程 */
+  function bitmapToPngDataUrl(bmp) {
+    var c = document.createElement("canvas");
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return new Promise(function (resolve, reject) {
+      if (c.toBlob) {
+        c.toBlob(function (b) {
+          if (!b) { reject(new Error("编码输入图片失败")); return; }
+          var fr = new FileReader();
+          fr.onload = function () { resolve(String(fr.result)); };
+          fr.onerror = function () { reject(new Error("读取输入图片失败")); };
+          fr.readAsDataURL(b);
+        }, "image/png");
+      } else {
+        resolve(c.toDataURL("image/png"));
+      }
+    });
+  }
+
+  /* 原生推理：进度经 window.__wowNcnnProgress 推回，完成取 ncnnResult */
+  function runNative() {
+    var model = pickModel();
+    var f = FACTOR[model];
+    state.busy = true;
+    if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
+    progress(0, true);
+    tip("");
+
+    var out = null;
+    var tStart = 0;
+
+    Promise.resolve(state.bitmap)
+      .then(function (input) {
+        say(window.__wowI18n ? window.__wowI18n.t("t_env_prep") : "准备中…");
+        return bitmapToPngDataUrl(input);
+      })
+      .then(function (dataUrl) {
+        tStart = Date.now();
+        notify(0);
+        busy(true);
+        var timer = setInterval(function () {
+          if (!tStart) return;
+          var spent = Math.round((Date.now() - tStart) / 1000);
+          var p = state.progress || 0;
+          var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
+          say(window.__wowI18n.t("t_computing", { p: p, s: spent })
+            + (left > 0 ? window.__wowI18n.t("t_eta", { n: left }) : ""));
+        }, 1000);
+        state.timer = timer;
+        return new Promise(function (resolve, reject) {
+          window.__wowNcnnProgress = function (pct) {
+            var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+            state.progress = p;
+            progress(p, true);
+            say(window.__wowI18n.t("t_computing_pct", { p: p }));
+            notify(p);
+          };
+          window.__wowNcnnDone = function () {
+            var r = null;
+            try { r = JSON.parse(window.WowNative.ncnnResult()); } catch (e) { }
+            if (!r || !r.ok) {
+              reject(new Error((r && r.error) || "native fail"));
+              return;
+            }
+            fetch(r.data).then(function (res) { return res.blob(); })
+              .then(function (b) { return createImageBitmap(b); })
+              .then(resolve, reject);
+          };
+          var st = window.WowNative.ncnnStart(dataUrl, model, f);
+          if (st !== "started") reject(new Error("native " + st));
+        });
+      })
+      .then(function (result) {
+        out = result;
+        stopTimer();
+        busy(false);
+        var cw = Math.max(1, Math.round(state.inW * f));
+        var ch = Math.max(1, Math.round(state.inH * f));
+        if (tStart) {
+          state.lastMs = Date.now() - tStart;
+          state.lastTiles = 0;
+          state.lastModel = model;
+          state.lastSize = state.inW + "x" + state.inH;
+          /* 安卓版可以在通知栏挂进度，算完把通知收掉 */
+          if (window.WowNative && typeof window.WowNative.notifyProgress === "function") {
+            try { window.WowNative.notifyProgress(-1, ""); } catch (e) { }
+          }
+        }
+        draw(result, cw, ch);
+        if (dimsEl) {
+          dimsEl.textContent = state.inW + " × " + state.inH + " → " + cw + " × " + ch
+            + window.__wowI18n.t("t_times", { n: f });
+        }
+        progress(100, true);
+        state.busy = false;
+        if (runBtn) { runBtn.disabled = false; runBtn.classList.remove("is-busy"); }
+        try { if (out) out.close(); } catch (e) { }
+        out = null;
+      })
+      .catch(function (err) {
+        stopTimer();
+        busy(false);
+        notify(-1);
+        say("失败了：" + ((err && err.message) || String(err)));
+        progress(0, false);
+        state.busy = false;
+        if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
+        try { if (out) out.close(); } catch (e) { }
+      });
+  }
+
+  /* ── 主流程 ───────────────────────────────────────────── */
+  function run() {
+    if (state.busy || !state.bitmap) return;
+    /* localhost 也算安全上下文，所以这里只拦真正的 http:// 局域网/域名访问 */
+    if (!window.isSecureContext) {
+      say("这个页面不在 HTTPS 下，浏览器不允许跑 WASM，请在正式站点使用");
+      return;
+    }
+    /* 原生桥可用时整条走 GPU 通道，不进下面的 wasm 链路 */
+    if (nativeReady()) {
+      runNative();
+      return;
+    }
+    var model = pickModel();
+    state.busy = true;
+    if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
+    say("准备中…");
+    progress(0, true);
+    tip("");
+
+    var capped = null;
+    var out = null;
+    var tStart = 0;
+    var visW = 0, visH = 0;      // 去掉补边后真正对外的尺寸（capped 坐标系）
+
+    Promise.resolve(state.bitmap)
+      .then(function (input) {
+        capped = input;
+        return padForModel(model, input).then(function (p) {
+          /* 补边会产生新位图，中间那张要还回去 */
+          if (p.bmp !== input && input !== state.bitmap) { try { input.close(); } catch (e) {} }
+          capped = p.bmp;
+          visW = p.w;
+          visH = p.h;
+          /* 先报下载进度（真实字节），再进计算阶段；两段共用一条进度条，
+             所以不会再出现「停在 25% 好几秒」那种一格一格的观感。 */
+          say("正在准备运行环境…");
+          return warmModel(model, function (pct) {
+            var v = pct * PRE_PCT;
+            progress(v, true);
+            say(pct >= 1 ? "运行环境已就绪，开始计算…" : "正在准备运行环境… " + Math.round(v) + "%");
+          });
+        }).then(function () {
+          return getUpscaler(model);
+        });
+      })
+      .then(function (up) {
+        tStart = Date.now();
+        notify(0);
+        busy(true);
+        var timer = setInterval(function () {
+          if (!tStart) return;
+          var spent = Math.round((Date.now() - tStart) / 1000);
+          var p = state.progress || 0;
+          var left = p > 3 ? Math.round(spent * (100 - p) / p) : 0;
+          say("正在计算… " + p + "% · 已用 " + spent + " 秒"
+            + (left > 0 ? " · 预计还剩 " + left + " 秒" : ""));
+        }, 1000);
+        state.timer = timer;
+        return up.upscale(capped, {
+          onProgress: function (pct) {
+            var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+            state.progress = p;
+            progress(PRE_PCT + p * (100 - PRE_PCT) / 100, true);
+            say("正在计算… " + p + "%");
+            notify(p);
+          }
+        });
+      })
+      .then(function (result) {
+        out = result;
+        stopTimer();
+        busy(false);
+        var f = FACTOR[model];
+        var cw = Math.max(1, Math.round(visW * f));
+        var ch = Math.max(1, Math.round(visH * f));
+        if (tStart) {
+          var spent = Date.now() - tStart;
+          var tiles = tilesFor(model, capped.width, capped.height);
+          saveSpeed(model, spent, tiles);
+          state.lastMs = spent;
+          state.lastTiles = tiles;
+          state.lastModel = model;
+          state.lastSize = capped.width + "x" + capped.height;
+          /* 安卓版可以在通知栏挂进度，算完把通知收掉 */
+          if (window.WowNative && typeof window.WowNative.notifyProgress === "function") {
+            try { window.WowNative.notifyProgress(-1, ""); } catch (e) {}
+          }
+        }
+        draw(result, cw, ch);
+        var from = visW + " × " + visH;
+        if (dimsEl) {
+          dimsEl.textContent = from + " → " + cw + " × " + ch + "（" + f + " 倍）";
+        }
+        progress(100, true);
+        /* 完成后的话术由 draw() 的打包回调负责（「正在打包图片…」→「完成，可以保存了」），
+           这里不再写，否则会把「正在打包」覆盖成「完成」，点下去还是空链接。 */
+        state.busy = false;
+        if (runBtn) { runBtn.disabled = false; runBtn.classList.remove("is-busy"); }
+        /* 结果已画进 canvas，位图立刻还给浏览器 */
+        try { if (out) out.close(); } catch (e) {}
+        out = null;
+        if (capped && capped !== state.bitmap) { try { capped.close(); } catch (e) {} }
+        capped = null;
+        return destroyUpscaler();     // 算完就销毁，别让 wasm 堆常驻
+      })
+      .catch(function (err) {
+        stopTimer();
+        busy(false);
+        notify(-1);
+        say("失败了：" + ((err && err.message) || String(err)));
+        progress(0, false);
+        state.busy = false;
+        if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
+        try { if (out) out.close(); } catch (e) {}
+        if (capped && capped !== state.bitmap) { try { capped.close(); } catch (e) {} }
+        capped = null;
+        return destroyUpscaler();
+      });
+  }
+
+  function draw(bitmap, cropW, cropH) {
+    if (!canvas) return;
+    freeCanvas();
+    var w = cropW || bitmap.width, h = cropH || bitmap.height;
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("画布不可用");
+    /* 固定输入尺寸的模型要先补边（见 padForModel），这里只画真正的可见区 */
+    ctx.drawImage(bitmap, 0, 0, w, h, 0, 0, w, h);
+    if (outCard) outCard.hidden = false;
+    /* 打包状态要如实说：canvastoBlob 是异步的，大图要一两秒。
+       以前这里先写「完成，可以保存了」再异步转码，在这段时间点保存只会跳回页首。 */
+    if (dlLink) {
+      dlLink.setAttribute("download", state.name + "-upscaled.png");
+      say("正在打包图片…");
+      if (canvas.toBlob) {
+        canvas.toBlob(function (blob) {
+          if (!blob) { say("打包失败，换一张图再试"); return; }
+          state.outUrl = URL.createObjectURL(blob);
+          dlLink.setAttribute("href", state.outUrl);
+          dlLink.setAttribute("aria-disabled", "false");
+          say("完成，可以保存了");
+        }, "image/png");
+      } else {
+        /* 极老的浏览器没有 toBlob，退回同步 toDataURL（会卡一下，但至少点得动） */
+        try {
+          dlLink.setAttribute("href", canvas.toDataURL("image/png"));
+          dlLink.setAttribute("aria-disabled", "false");
+          say("完成，可以保存了");
+        } catch (e) { say("打包失败，换一张图再试"); }
+      }
+    } else {
+      say("完成，可以保存了");
+    }
+    try {
+      canvas.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } catch (e) {}
+  }
+
+  /* ── 事件 ─────────────────────────────────────────────── */
+  function openPicker() { if (fileInput) fileInput.click(); }
+
+  if (drop) {
+    drop.addEventListener("click", openPicker);
+    drop.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(); }
+    });
+    ["dragenter", "dragover"].forEach(function (t) {
+      drop.addEventListener(t, function (e) {
+        e.preventDefault();
+        drop.classList.add("is-over");
+      });
+    });
+    ["dragleave", "dragend"].forEach(function (t) {
+      drop.addEventListener(t, function () { drop.classList.remove("is-over"); });
+    });
+    drop.addEventListener("drop", function (e) {
+      e.preventDefault();
+      drop.classList.remove("is-over");
+      var dt = e.dataTransfer;
+      if (dt && dt.files && dt.files[0]) accept(dt.files[0]);
+    });
+  }
+  if (fileInput) {
+    fileInput.addEventListener("change", function () {
+      accept(fileInput.files && fileInput.files[0]);
+      fileInput.value = "";             // 允许重复选同一张
+    });
+  }
+
+  var radios = root.querySelectorAll('input[name="tol-model"]');
+  for (var i = 0; i < radios.length; i++) {
+    radios[i].addEventListener("change", syncModelUI);
+  }
+
+  if (runBtn) runBtn.addEventListener("click", run);
+
+  /* 离开页面把 worker 与画布一起收掉 */
+  window.addEventListener("pagehide", function () {
+    freeCanvas();
+    freeBitmap();
+    clearPreview();
+    destroyUpscaler();
+  });
+
+  syncModelUI();
+
+  /* 供探针读取状态（不参与业务逻辑） */
+  window.__toolState = function () {
+    return {
+      model: pickModel(),
+      busy: state.busy,
+      hasImage: !!state.bitmap,
+      inW: state.inW,
+      inH: state.inH,
+      outW: canvas ? canvas.width : 0,
+      outH: canvas ? canvas.height : 0,
+      upscaler: !!state.upscaler,
+      status: statusEl ? statusEl.textContent : "",
+      tip: tipEl ? tipEl.textContent : ""
+    };
+  };
+})();

@@ -19,72 +19,25 @@ const { I18N, LANG_ALIAS } = require("./i18n-data.js");
 const { localizeTools } = require("./localize-tools.js");
 
 const HERE = __dirname;
-const REPO = path.join(HERE, "repo");
-const PUBLIC = path.join(REPO, "public");
+/* 应用自包含源码根。构建只读这里，不碰站点仓库 repo/：
+   单拿这个应用仓库就能独立生成应用包，不依赖 Hugo、不依赖站点源码 checkout。
+   要更新样式/结构/逻辑时，用 _refresh_appsrc.js 从站点重新固化到这里。 */
+const SRC = path.join(HERE, "_appsrc");
 const OUT = path.join(HERE, "_appbundle");
 
 function must(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
-/* 1. 样式：site.css 末尾的工具块，原样截过来 */
+/* 1. 样式：站点工具页样式块，已固化在 _appsrc/page-tool.css */
 function toolCss() {
-  const css = fs.readFileSync(path.join(REPO, "static", "site.css"), "utf8");
-  const marker = "/* ══ 工具页（/tools/upscale/）画质提升 ══";
-  const i = css.indexOf(marker);
-  must(i >= 0, "site.css 里找不到工具页样式块，选择器或注释被改过？");
-  return css.slice(i);
+  return fs.readFileSync(path.join(SRC, "page-tool.css"), "utf8");
 }
 
-/* 2. 结构：从 shortcode 里抠 .tool-root，去掉模板语法和站点元素 */
+/* 2. 结构：工具页 DOM 与使用说明，已固化在 _appsrc/page-tool.json。
+      { html: 抠掉站点元素后的 .tool-root, about: 放进「关于→使用说明」的列表 } */
 function toolMarkup() {
-  const src = fs.readFileSync(path.join(REPO, "layouts", "_shortcodes", "tools.html"), "utf8");
-
-  const start = src.indexOf('<div class="tool-root" id="tool-upscale">');
-  must(start >= 0, "shortcode 里找不到 .tool-root");
-
-  const endMarker = '<script src="/tools.js';
-  const end = src.indexOf(endMarker);
-  must(end > start, "shortcode 里找不到 tools.js 的 script 标签");
-
-  let html = src.slice(start, end);
-  html = html.replace(/\{\{-?[\s\S]*?-?\}\}/g, "");       // Go 模板注释
-  html = html.replace(/\s+data-i18n="[^"]*"/g, "");       // 应用里只有中文，不需要 i18n 钩子
-  html = html.replace(/[ \t]+$/gm, "");
-
-  /* 站内导航与页脚在应用里没有意义 */
-  html = html.replace(/\s*<p class="tool-foot">[\s\S]*?<\/p>\s*/, "\n");
-
-  /* 说明文案重写：应用里模型随包内置，也不存在「浏览器」 */
-  const aboutRe = /<ul class="tool-list">[\s\S]*?<\/ul>/;
-  must(aboutRe.test(html), "shortcode 里找不到 tool-list 说明列表");
-  const about = `<ul class="tool-list">
-      <li>全部在手机本地算，图片不会上传到任何服务器，断网也能用。</li>
-      <li>运行环境与两个模型已随应用打包，打开即用，不需要下载。</li>
-      <li>长边很大的图会明显更慢，超出设备内存时可能失败。</li>
-      <li>一次只算一张；算完会关掉推理会话，占用的内存留给下一张复用，应用退出后才还给系统。单线程跑，图越大越久，界面上会显示已用与预计剩余时间。</li>
-      <li>Real-CUGAN 对线稿、插画、二次元立绘效果最好；实拍人像与风景用 Real-ESRGAN 更稳。</li>
-    </ul>`;
-
-  /* 说明整块从工具页拿掉，改放到设置里（关于 → 使用说明），主界面只留工具本身 */
-  html = html.replace(aboutRe, "");
-  const aboutSec = /\s*<section class="tool-about">[\s\S]*?<\/section>/;
-  must(aboutSec.test(html), "shortcode 里找不到 tool-about 说明区");
-  html = html.replace(aboutSec, "");
-
-  /* 标题副文案：只留「2× / 4× 超分」，去掉「图片不出手机」 */
-  html = html.replace(
-    /<p class="tool-hero-s">[\s\S]*?<\/p>/,
-    '<p class="tool-hero-s">2× / 4× 超分</p>'
-  );
-
-  /* 底部那行初始提示去掉；tol-status 元素保留，运行时照常显示进度。 */
-  html = html.replace(
-    /(<p class="tool-status"[^>]*>)[\s\S]*?(<\/p>)/,
-    "$1$2"
-  );
-
-  return { html, about };
+  return JSON.parse(fs.readFileSync(path.join(SRC, "page-tool.json"), "utf8"));
 }
 
 /* 3. 应用设置层
@@ -1543,8 +1496,8 @@ function copyDir(from, to) {
 }
 
 function main() {
-  must(fs.existsSync(path.join(PUBLIC, "tools", "upscale", "upscalejs.es.js")),
-    "repo/public 里没有工具页产物，先在 repo 里跑 hugo");
+  must(fs.existsSync(path.join(SRC, "tools", "upscale", "upscalejs.es.js")),
+    "_appsrc 里缺少工具库，先在应用仓库跑 node _refresh_appsrc.js 从站点重新固化");
 
   /* 不整目录删了重建：本机 safe-delete 护栏删 19MB 目录会中止（大目录走回收站超时），
      改成原地覆盖写。真要删模型时手动把旧 onnx 清掉即可。 */
@@ -1553,16 +1506,16 @@ function main() {
   fs.writeFileSync(path.join(up, "index.html"), page(), "utf8");
 
   /* tools.js 站点版保持中文，应用包里的副本换成多语言 t() 调用。 */
-  const toolsSrc = fs.readFileSync(path.join(PUBLIC, "tools.js"), "utf8");
+  const toolsSrc = fs.readFileSync(path.join(SRC, "tools.js"), "utf8");
   fs.writeFileSync(path.join(OUT, "tools.js"), localizeTools(toolsSrc), "utf8");
-  fs.copyFileSync(path.join(PUBLIC, "tools", "upscale", "upscalejs.es.js"),
+  fs.copyFileSync(path.join(SRC, "tools", "upscale", "upscalejs.es.js"),
     path.join(up, "upscalejs.es.js"));
-  copyDir(path.join(PUBLIC, "tools", "upscale", "js"), path.join(up, "js"));
-  copyDir(path.join(PUBLIC, "tools", "upscale", "models"), path.join(up, "models"));
+  copyDir(path.join(SRC, "tools", "upscale", "js"), path.join(up, "js"));
+  copyDir(path.join(SRC, "tools", "upscale", "models"), path.join(up, "models"));
 
-  /* 支持开发的收款码：源图放在工作区 support/ 下，拷进应用包供页面显示、
+  /* 支持开发的收款码：源图固化在 _appsrc/support/ 下，拷进应用包供页面显示、
      安卓侧也从同一份资源写相册。没有这张图时页面显示空状态，不影响打包。 */
-  const qrSrc = path.join(HERE, "support", "wechat.png");
+  const qrSrc = path.join(SRC, "support", "wechat.png");
   if (fs.existsSync(qrSrc)) {
     const qrOut = path.join(OUT, "support");
     fs.mkdirSync(qrOut, { recursive: true });

@@ -1,0 +1,199 @@
+/* ══ 工具页（/tools/upscale/）画质提升 ══
+   2026-11-08 改版：单列四块——标题 / 模型 / 选图 / 开始增强，
+   一屏内能选完，手机上不用来回滚。配色仍走站点主题变量，
+   深浅色都跟着站点走，不另起一套。 */
+.tool-root {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 22px 20px 26px;
+  /* 整块做成实底面板：站点开了背景图模式，卡片若是半透明，
+     文字压在壁纸上根本读不清（2026-11-08 截图实测）。 */
+  background: var(--entry, #fff);
+  border: 1px solid var(--border, #e0e0e0);
+  border-radius: 18px;
+}
+.tool-out-card[hidden] { display: none; }
+
+/* 标题区 */
+.tool-hero { margin: 6px 0 20px; text-align: center; }
+.tool-hero-t {
+  margin: 0 0 6px;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+.tool-hero-s { margin: 0; font-size: 14px; color: var(--secondary, #888); }
+
+/* 模型卡：两列，选中态描边 + 浅底 */
+.tool-models { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.tool-model {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 15px;
+  background: rgba(127, 127, 127, 0.05);
+  border: 1.5px solid var(--border, #e0e0e0);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.tool-model input { position: absolute; opacity: 0; pointer-events: none; }
+.tool-model.is-on { border-color: #4f8cff; background: rgba(79, 140, 255, 0.1); }
+.tool-model:focus-within { outline: 2px solid #4f8cff; outline-offset: 2px; }
+.tool-model-n { font-size: 14px; font-weight: 700; }
+.tool-model-d { font-size: 12px; line-height: 1.45; color: var(--secondary, #888); }
+
+/* 选图区：虚线大框，整块可点；里面的「选择图片」只是视觉按钮 */
+.tool-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 32px 18px 26px;
+  text-align: center;
+  background: rgba(127, 127, 127, 0.06);
+  border: 1.5px dashed var(--border, #d5d5d5);
+  border-radius: 20px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.tool-drop:hover, .tool-drop.is-over { border-color: #4f8cff; background: rgba(79, 140, 255, 0.08); }
+.tool-drop:focus-visible { outline: 2px solid #4f8cff; outline-offset: 3px; }
+.tool-drop-ico { margin-bottom: 4px; color: #4f8cff; }
+.tool-drop-t { font-size: 15px; font-weight: 700; }
+.tool-drop-s { font-size: 13px; color: var(--secondary, #888); }
+.tool-pick {
+  margin-top: 12px;
+  padding: 9px 22px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--primary);
+  border: 1px solid rgba(127, 127, 127, 0.45);
+  border-radius: 10px;
+  transition: border-color 0.15s ease;
+}
+.tool-drop:hover .tool-pick { border-color: #4f8cff; }
+/* 选好图之后：占位文案收起，换成缩略图（2026-11-21 起） */
+.tool-drop-img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  margin: 0 auto 10px;
+  border-radius: 12px;
+  object-fit: contain;
+  background: rgba(127, 127, 127, 0.08);
+}
+.tool-drop-img[hidden] { display: none; }
+.tool-drop.has-img { border-style: solid; padding: 12px; }
+.tool-drop.has-img .tool-drop-ico,
+.tool-drop.has-img .tool-drop-t,
+.tool-drop.has-img .tool-drop-s { display: none; }
+.tool-drop.has-img .tool-pick { margin-top: 2px; }
+.tool-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.tool-fileinfo {
+  margin: 8px 0 0;
+  min-height: 18px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--secondary, #888);
+}
+
+/* 主按钮 */
+.tool-run {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 16px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  background: #4f8cff;
+  border: 1px solid #4f8cff;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.tool-run:hover:not([disabled]) { background: #3574ec; border-color: #3574ec; }
+/* 没选图时是「不可用」而不是「隐藏」，位置固定，选完图不会跳一下 */
+.tool-run[disabled] {
+  color: var(--secondary, #888);
+  background: var(--tertiary, #ececec);
+  border-color: var(--border, #e0e0e0);
+  cursor: default;
+}
+.tool-run.is-busy { opacity: 0.7; }
+
+.tool-prog {
+  height: 8px;
+  margin-top: 14px;
+  overflow: hidden;
+  background: var(--tertiary, #e6e6e6);
+  border-radius: 999px;
+}
+.tool-prog-bar {
+  width: 0;
+  height: 100%;
+  background: #4f8cff;
+  border-radius: 999px;
+  /* 0.45s 让计算阶段的分块进度看起来是连续走的（原先 25% 一跳） */
+  transition: width 0.45s ease;
+}
+.tool-status { margin: 10px 0 0; min-height: 18px; font-size: 13px; text-align: center; color: var(--secondary, #777); }
+.tool-tip { margin: 6px 0 0; font-size: 12px; text-align: center; color: #c08a00; }
+
+/* 结果 */
+.tool-out-card {
+  margin-top: 18px;
+  padding: 14px;
+  background: var(--entry, #fff);
+  border: 1px solid var(--border, #e0e0e0);
+  border-radius: 16px;
+}
+.tool-canvas-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+  border-radius: 12px;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #e9e9e9 25%, transparent 25%, transparent 75%, #e9e9e9 75%),
+    linear-gradient(45deg, #e9e9e9 25%, transparent 25%, transparent 75%, #e9e9e9 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+.tool-canvas { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+.tool-dims { margin: 10px 0 0; font-size: 12px; text-align: center; color: var(--secondary, #888); }
+.tool-actions { margin-top: 12px; display: flex; justify-content: center; }
+.tool-dl {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 28px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  text-decoration: none;
+  background: #16a34a;
+  border-radius: 999px;
+}
+.tool-dl:hover { background: #128a3f; text-decoration: none; }
+/* 还在打包 PNG（或还没出结果）时不给点：没有 href，点了也没反应，视觉上要说清楚 */
+.tool-dl[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+
+/* 说明与页脚 */
+.tool-about { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--border, #e0e0e0); }
+.tool-about-h { margin: 0 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; color: var(--secondary, #888); }
+.tool-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.85; color: var(--secondary, #666); }
+.tool-list li { margin-bottom: 2px; }
+.tool-foot { margin: 14px 0 0; font-size: 13px; color: var(--secondary, #888); text-align: center; }
+.tool-foot a { color: inherit; }
+
+@media (max-width: 520px) {
+  .tool-root { padding: 18px 14px 22px; border-radius: 16px; }
+  .tool-hero { margin-bottom: 16px; }
+  .tool-hero-t { font-size: 26px; }
+  .tool-models { gap: 8px; }
+  .tool-model { padding: 11px 12px; }
+  .tool-drop { padding: 26px 14px 22px; border-radius: 18px; }
+}
