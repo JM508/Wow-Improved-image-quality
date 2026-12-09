@@ -51,6 +51,7 @@
   var ringFill = document.getElementById("tol-ring-fill");
   var ringNum = document.getElementById("tol-ring-num");
   var cancelBtn = document.getElementById("tol-cancel");
+  var progSay = document.getElementById("tol-prog-say");
   var statusEl = document.getElementById("tol-status");
   var tipEl = document.getElementById("tol-tip");
   var outCard = document.getElementById("tol-outcard");
@@ -153,6 +154,26 @@
   }
   function setCancelVisible(on) {
     if (cancelBtn) cancelBtn.hidden = !on;
+  }
+  function modelLabel() {
+    return pickModel() === "RealESRGAN" ? "Real-ESRGAN" : "Real-CUGAN";
+  }
+  /* 增强中的界面态（对齐参考稿）：
+     进度浮层压在选图那块区域正中，环下方一行「Real-CUGAN 增强中，请稍候」；
+     占位图标、占位文案与「选择图片」按钮一并收起，期间不再响应换图。 */
+  function setRunning(on) {
+    if (drop) drop.classList.toggle("is-busy", !!on);
+    if (runBtn) {
+      runBtn.classList.toggle("is-busy", !!on);
+      runBtn.disabled = !!on || !state.bitmap;
+    }
+    if (!on) return;
+    var name = modelLabel();
+    if (progSay) {
+      progSay.textContent = window.__wowI18n
+        ? window.__wowI18n.t("t_enhancing", { m: name })
+        : name + " 增强中，请稍候";
+    }
   }
   /* 取消本轮推理。原生走 ncnnCancel（杀子进程，原生会回 error:"cancelled"），
      wasm 路径无法真正中断计算线程，靠 state.cancelled 让进度回调抛错退出。 */
@@ -282,6 +303,15 @@
     if (drop) drop.classList.remove("has-img");
   }
 
+  /* 尺寸标签写成「原图 → 目标」：选完图就能看到会放大到多大，
+     换了模型倍数会变，所以放在函数里随时重算。 */
+  function updateDims() {
+    if (!fileInfo || !state.inW || !state.inH) return;
+    var f = FACTOR[pickModel()] || 2;
+    fileInfo.textContent = state.inW + " × " + state.inH + " → "
+      + (state.inW * f) + " × " + (state.inH * f);
+  }
+
   function showPreview(file) {
     if (!previewEl) return;
     clearPreview();
@@ -330,6 +360,7 @@
       labels[i].classList.toggle("is-on", !!(input && input.checked));
     }
     state.model = pickModel();
+    if (state.bitmap) updateDims();
     if (state.bitmap && !state.busy) {
       say("已选好，点「开始提升画质」即可" + estimateText(state.model, state.inW, state.inH));
       /* 换了模型就顺手预取对应的运行环境与模型文件 */
@@ -408,7 +439,7 @@
 
   /* ── 选图 ─────────────────────────────────────────────── */
   function accept(file) {
-    if (!file) return;
+    if (!file || state.busy) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
       say("只支持 JPG / PNG / WebP");
       return;
@@ -453,7 +484,7 @@
          点「开始提升画质」时就不用再干等十几 MB。失败无妨，run() 里还会再要一次。
          原生通道不走 wasm 运行时，模型在 APK 里，不用下载。 */
       if (!nativeReady()) warmModel(pickModel());
-      if (fileInfo) fileInfo.textContent = bmp.width + " × " + bmp.height + " · " + humanSize(file.size);
+      updateDims();
       if (runBtn) runBtn.disabled = false;
       say("已选好，点「开始提升画质」即可" + estimateText(pickModel(), bmp.width, bmp.height));
     }).catch(function () {
@@ -539,7 +570,7 @@
     var f = FACTOR[model];
     state.busy = true;
     state.cancelled = false;
-    if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
+    setRunning(true);
     progress(0, true);
     progressMode(true);       // 原生进度稀疏，按时间平滑爬升
     setCancelVisible(true);
@@ -627,7 +658,9 @@
         state.busy = false;
         state.cancelled = false;
         setCancelVisible(false);
-        if (runBtn) { runBtn.disabled = false; runBtn.classList.remove("is-busy"); }
+        setRunning(false);
+        /* 环停在 100% 稍作停留再收掉浮层，露出原图与下方结果卡 */
+        setTimeout(function () { if (!state.busy) progress(0, false); }, 700);
         try { if (out) out.close(); } catch (e) { }
         out = null;
       })
@@ -644,7 +677,7 @@
         progress(0, false);
         state.busy = false;
         state.cancelled = false;
-        if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
+        setRunning(false);
         try { if (out) out.close(); } catch (e) { }
       });
   }
@@ -665,7 +698,7 @@
     var model = pickModel();
     state.busy = true;
     state.cancelled = false;
-    if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
+    setRunning(true);
     say("准备中…");
     progress(0, true);
     progressMode(false);      // wasm 有真实分块进度，不做时间爬升
@@ -755,7 +788,9 @@
         state.busy = false;
         state.cancelled = false;
         setCancelVisible(false);
-        if (runBtn) { runBtn.disabled = false; runBtn.classList.remove("is-busy"); }
+        setRunning(false);
+        /* 环停在 100% 稍作停留再收掉浮层，露出原图与下方结果卡 */
+        setTimeout(function () { if (!state.busy) progress(0, false); }, 700);
         /* 结果已画进 canvas，位图立刻还给浏览器 */
         try { if (out) out.close(); } catch (e) {}
         out = null;
@@ -776,7 +811,7 @@
         progress(0, false);
         state.busy = false;
         state.cancelled = false;
-        if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
+        setRunning(false);
         try { if (out) out.close(); } catch (e) {}
         if (capped && capped !== state.bitmap) { try { capped.close(); } catch (e) {} }
         capped = null;
@@ -825,7 +860,8 @@
   }
 
   /* ── 事件 ─────────────────────────────────────────────── */
-  function openPicker() { if (fileInput) fileInput.click(); }
+  /* 增强中不响应换图：点到这里直接返回，免得把位图换掉把正在跑的这轮搞乱 */
+  function openPicker() { if (state.busy || !fileInput) return; fileInput.click(); }
 
   if (drop) {
     drop.addEventListener("click", openPicker);
