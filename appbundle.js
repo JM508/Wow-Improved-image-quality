@@ -196,6 +196,21 @@ const SETTINGS_CSS = `
   border-color: transparent;
 }
 
+/* 性能与内存保护页 */
+.st-perf-seg { display: flex; gap: 8px; }
+.st-perf-seg .st-seg-b {
+  min-height: 34px; min-width: 58px; flex: 0 0 auto;
+  padding: 0 12px; font-size: 13px; border-radius: 8px;
+}
+.st-sel {
+  flex: 0 0 auto; min-width: 92px; min-height: 34px; padding: 0 8px;
+  font: inherit; font-size: 14px;
+  color: var(--text, #1a1c1f);
+  background: var(--tertiary, #f2f3f5);
+  border: 1px solid var(--border, #e0e0e0); border-radius: 8px;
+  -webkit-appearance: none; appearance: none;
+}
+
 /* 语言选项行：右端的对勾只在选中项显示 */
 .st-lang-row { cursor: pointer; }
 .st-lang-tick { flex: 0 0 auto; color: var(--accent, #0a84ff); visibility: hidden; }
@@ -461,6 +476,20 @@ const SETTINGS_HTML = (aboutList) => `
         </button>
       </div>
 
+      <p class="st-group">性能与内存保护</p>
+      <div class="st-card">
+        <button type="button" class="st-row" id="st-go-perf">
+          <span class="st-row-t is-col">
+            <span>性能与内存保护</span>
+            <span class="st-row-s">按设备调节算力与内存占用，减少卡顿与崩溃</span>
+          </span>
+          <span class="st-row-v" id="st-perf-val">默认</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
       <p class="st-group">存储</p>
       <div class="st-card">
         <button type="button" class="st-row" id="st-dir">
@@ -489,12 +518,6 @@ const SETTINGS_HTML = (aboutList) => `
 
       <p class="st-group">关于</p>
       <div class="st-card">
-        <button type="button" class="st-row" id="st-go-about">
-          <span class="st-row-t">使用说明</span>
-          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-               stroke="currentColor" stroke-width="2" stroke-linecap="round"
-               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
         <button type="button" class="st-row" id="st-github">
           <span class="st-row-t is-col">
             <span>GitHub 仓库</span>
@@ -614,22 +637,6 @@ const SETTINGS_HTML = (aboutList) => `
     </div>
   </section>
 
-  <section class="st-page" id="st-about" hidden>
-    <header class="st-bar">
-      <button type="button" class="st-back" id="st-about-back" aria-label="返回">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <h2 class="st-title">说明</h2>
-    </header>
-    <div class="st-body">
-      <div class="st-card st-about-card">
-${aboutList}
-      </div>
-    </div>
-  </section>
-
   <section class="st-page" id="st-support" hidden>
     <header class="st-bar">
       <button type="button" class="st-back" id="st-support-back" aria-label="返回">
@@ -679,6 +686,98 @@ ${aboutList}
       <p class="st-sup-thanks">感谢每一份支持</p>
 
       <button type="button" class="st-sup-save" id="st-sup-save">保存收款码到相册</button>
+    </div>
+  </section>
+
+  <section class="st-page" id="st-perf" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-perf-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">性能与内存保护</h2>
+    </header>
+    <div class="st-body">
+      <p class="st-group">推理后端</p>
+      <div class="st-card">
+        <div class="st-row" id="st-gpu">
+          <span class="st-row-t is-col">
+            <span>GPU 加速</span>
+            <span class="st-row-s" id="st-gpu-s">开启后优先用 Vulkan 推理，关闭则回退 WASM</span>
+          </span>
+          <button type="button" class="st-sw" id="st-sw-gpu" role="switch"
+                  aria-checked="true" aria-label="GPU 加速"><span class="st-sw-k"></span></button>
+        </div>
+        <div class="st-row" id="st-backend">
+          <span class="st-row-t is-col">
+            <span>推理后端</span>
+            <span class="st-row-s">选择计算方式</span>
+          </span>
+          <button type="button" class="st-perf-seg" id="st-backend-seg">
+            <span class="st-seg-b" data-backend="vulkan" aria-checked="true">Vulkan</span>
+            <span class="st-seg-b" data-backend="wasm" aria-checked="false">WASM</span>
+          </button>
+        </div>
+      </div>
+
+      <p class="st-group">内存与分块</p>
+      <div class="st-card">
+        <div class="st-row" id="st-tiling">
+          <span class="st-row-t is-col">
+            <span>自动分块</span>
+            <span class="st-row-s" id="st-tiling-s">把大图切成小块计算，降低内存峰值</span>
+          </span>
+          <button type="button" class="st-sw" id="st-sw-tiling" role="switch"
+                  aria-checked="true" aria-label="自动分块"><span class="st-sw-k"></span></button>
+        </div>
+        <div class="st-row" id="st-tile">
+          <span class="st-row-t is-col">
+            <span>分块大小（tile）</span>
+            <span class="st-row-s">较小的块更省内存，但更慢</span>
+          </span>
+          <select class="st-sel" id="st-tile-sel" aria-label="分块大小">
+            <option value="32">32</option>
+            <option value="48">48</option>
+            <option value="64" selected>64</option>
+            <option value="96">96</option>
+            <option value="128">128</option>
+          </select>
+        </div>
+        <div class="st-row" id="st-conc">
+          <span class="st-row-t is-col">
+            <span>最大并发数</span>
+            <span class="st-row-s" id="st-conc-s">同时处理的块数，移动端建议 1</span>
+          </span>
+          <select class="st-sel" id="st-conc-sel" aria-label="最大并发数">
+            <option value="1" selected>1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+          </select>
+        </div>
+        <div class="st-row" id="st-mem">
+          <span class="st-row-t is-col">
+            <span>超大图内存保护</span>
+            <span class="st-row-s" id="st-mem-s">超过阈值的图片先询问，避免内存不足崩溃</span>
+          </span>
+          <button type="button" class="st-sw" id="st-sw-mem" role="switch"
+                  aria-checked="true" aria-label="超大图内存保护"><span class="st-sw-k"></span></button>
+        </div>
+        <div class="st-row" id="st-mem-limit">
+          <span class="st-row-t is-col">
+            <span>内存保护阈值</span>
+            <span class="st-row-s">长边或总像素超过时提示</span>
+          </span>
+          <select class="st-sel" id="st-mem-sel" aria-label="内存保护阈值">
+            <option value="2000">2000 像素</option>
+            <option value="3000" selected>3000 像素</option>
+            <option value="4000">4000 像素</option>
+            <option value="6000">6000 像素</option>
+          </select>
+        </div>
+      </div>
+      <p class="st-group" id="st-perf-hint">设置会在下一次提升画质时生效</p>
     </div>
   </section>
 </div>
@@ -796,7 +895,7 @@ const SETTINGS_JS = `
   var pageMain = document.getElementById("st-main");
   var pageTheme = document.getElementById("st-theme");
   var pageLang = document.getElementById("st-lang");
-  var pageAbout = document.getElementById("st-about");
+  var pagePerf = document.getElementById("st-perf");
   var pageSupport = document.getElementById("st-support");
   var steps = [];
 
@@ -804,7 +903,7 @@ const SETTINGS_JS = `
     pageMain.hidden = name !== "main";
     pageTheme.hidden = name !== "theme";
     pageLang.hidden = name !== "lang";
-    pageAbout.hidden = name !== "about";
+    pagePerf.hidden = name !== "perf";
     pageSupport.hidden = name !== "support";
     layer.scrollTop = 0;
     if (name === "lang") renderLang();
@@ -855,9 +954,6 @@ const SETTINGS_JS = `
   document.getElementById("st-theme-back").addEventListener("click", function () {
     if (steps.length > 1) history.back();
   });
-  document.getElementById("st-about-back").addEventListener("click", function () {
-    if (steps.length > 1) history.back();
-  });
   document.getElementById("st-go-theme").addEventListener("click", function () {
     push("theme");
   });
@@ -867,8 +963,11 @@ const SETTINGS_JS = `
   document.getElementById("st-go-lang").addEventListener("click", function () {
     push("lang");
   });
-  document.getElementById("st-go-about").addEventListener("click", function () {
-    push("about");
+  document.getElementById("st-perf-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
+  document.getElementById("st-go-perf").addEventListener("click", function () {
+    push("perf");
   });
   document.getElementById("st-support-back").addEventListener("click", function () {
     if (steps.length > 1) history.back();
@@ -1165,6 +1264,95 @@ const SETTINGS_JS = `
       if (String(r) !== "ok") toast(String(r || tr("toast_open_fail")));
     });
   }
+
+  /* 性能与内存保护
+     配置存 localStorage，同时挂到 window.__wowPerf 供 tools.js 读取：
+     - backend=wasm 时 tools.js 放弃原生通道，强制走 WASM 回退
+     - tile / concurrency 传给原生 -t 与 wasm worker
+     - memGuard + memLimit 让 tools.js 在选图时拦超大图
+     这样把以前「固定参数、容易 OOM」变成用户可调的避障手段。 */
+  var PERF_KEY = "wow.upscale.perf";
+  var perf = { gpu: true, backend: "vulkan", tiling: true, tile: 64, concurrency: 1,
+               memGuard: true, memLimit: 3000 };
+  try {
+    var pr = localStorage.getItem(PERF_KEY);
+    if (pr) {
+      var po = JSON.parse(pr);
+      if (po) {
+        if (typeof po.gpu === "boolean") perf.gpu = po.gpu;
+        if (po.backend === "vulkan" || po.backend === "wasm") perf.backend = po.backend;
+        if (typeof po.tiling === "boolean") perf.tiling = po.tiling;
+        if ([32,48,64,96,128].indexOf(po.tile) >= 0) perf.tile = po.tile;
+        if (po.concurrency >= 1 && po.concurrency <= 4) perf.concurrency = po.concurrency;
+        if (typeof po.memGuard === "boolean") perf.memGuard = po.memGuard;
+        if ([2000,3000,4000,6000].indexOf(po.memLimit) >= 0) perf.memLimit = po.memLimit;
+      }
+    }
+  } catch (e) {}
+  /* GPU 关掉等价于 WASM 后端，保持两者一致 */
+  if (!perf.gpu) perf.backend = "wasm";
+  window.__wowPerf = perf;
+
+  function savePerf() {
+    if (!perf.gpu) perf.backend = "wasm";
+    window.__wowPerf = perf;
+    try { localStorage.setItem(PERF_KEY, JSON.stringify(perf)); } catch (e) {}
+    renderPerf();
+  }
+  function renderPerf() {
+    setSw(document.getElementById("st-sw-gpu"), perf.gpu);
+    setSw(document.getElementById("st-sw-tiling"), perf.tiling);
+    setSw(document.getElementById("st-sw-mem"), perf.memGuard);
+    var segs = document.querySelectorAll("#st-backend-seg .st-seg-b");
+    for (var i = 0; i < segs.length; i++) {
+      segs[i].setAttribute("aria-checked",
+        segs[i].getAttribute("data-backend") === perf.backend ? "true" : "false");
+    }
+    var ts = document.getElementById("st-tile-sel");
+    if (ts) ts.value = String(perf.tile);
+    var cs = document.getElementById("st-conc-sel");
+    if (cs) cs.value = String(perf.concurrency);
+    var ms = document.getElementById("st-mem-sel");
+    if (ms) ms.value = String(perf.memLimit);
+    var val = document.getElementById("st-perf-val");
+    if (val) val.textContent = perf.backend === "wasm" ? "WASM 回退"
+      : ("Vulkan · tile " + perf.tile);
+  }
+  var swGpu = document.getElementById("st-sw-gpu");
+  if (swGpu) swGpu.addEventListener("click", function () {
+    perf.gpu = !perf.gpu;
+    if (perf.gpu) perf.backend = "vulkan"; else perf.backend = "wasm";
+    savePerf();
+  });
+  var segBox = document.getElementById("st-backend-seg");
+  if (segBox) segBox.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest(".st-seg-b") : null;
+    if (!b) return;
+    perf.backend = b.getAttribute("data-backend");
+    perf.gpu = perf.backend !== "wasm";
+    savePerf();
+  });
+  var swTiling = document.getElementById("st-sw-tiling");
+  if (swTiling) swTiling.addEventListener("click", function () {
+    perf.tiling = !perf.tiling; savePerf();
+  });
+  var swMem = document.getElementById("st-sw-mem");
+  if (swMem) swMem.addEventListener("click", function () {
+    perf.memGuard = !perf.memGuard; savePerf();
+  });
+  var tileSel = document.getElementById("st-tile-sel");
+  if (tileSel) tileSel.addEventListener("change", function () {
+    perf.tile = parseInt(tileSel.value, 10) || 64; savePerf();
+  });
+  var concSel = document.getElementById("st-conc-sel");
+  if (concSel) concSel.addEventListener("change", function () {
+    perf.concurrency = parseInt(concSel.value, 10) || 1; savePerf();
+  });
+  var memSel = document.getElementById("st-mem-sel");
+  if (memSel) memSel.addEventListener("change", function () {
+    perf.memLimit = parseInt(memSel.value, 10) || 3000; savePerf();
+  });
+  renderPerf();
 
   /* 检查更新
      安卓版拉站点的 /dl/upscale.json 比 versionCode。查到新版就弹更新弹窗，

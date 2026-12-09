@@ -512,17 +512,29 @@ public class MainActivity extends Activity {
        （useLegacyPackaging true）解包到 nativeLibraryDir，那边不受限。 */
 
     private volatile boolean ncnnBusy = false;
+    private volatile boolean ncnnCancelled = false;
+    private volatile Process ncnnProc = null;
+    private volatile int ncnnTile = 64;
     private String ncnnResultJson = null;
 
     /* 异步启动：立刻返回，进度走 window.__wowNcnnProgress，完成走 __wowNcnnDone。
        完成后页面调 ncnnResult() 取一次结果（取走即复位）。 */
     @JavascriptInterface
     public String ncnnStart(final String dataUrl, final String model, final int scale) {
+      return ncnnStartEx(dataUrl, model, scale, 64);
+    }
+
+    /* 带分块大小的入口：tile 由「性能与内存保护」页传入，越小越省内存。 */
+    @JavascriptInterface
+    public String ncnnStartEx(final String dataUrl, final String model,
+                              final int scale, final int tile) {
       if (ncnnBusy) return "busy";
       if (dataUrl == null || dataUrl.length() < 32
           || (!"RealESRGAN".equals(model) && !"RealCUGAN".equals(model))
           || scale < 2 || scale > 4) return "bad_args";
       ncnnBusy = true;
+      ncnnCancelled = false;
+      ncnnTile = (tile >= 16 && tile <= 256) ? tile : 64;
       final String du = dataUrl;
       new Thread(new Runnable() {
         @Override
@@ -531,6 +543,20 @@ public class MainActivity extends Activity {
         }
       }).start();
       return "started";
+    }
+
+    /* 取消正在进行的推理：杀掉当前子进程并置取消标志。
+       runNcnn 读到进程结束、或结果封装时会按 ncnnCancelled 返回 error:"cancelled"。 */
+    @JavascriptInterface
+    public String ncnnCancel() {
+      if (!ncnnBusy) return "idle";
+      ncnnCancelled = true;
+      Process p = ncnnProc;
+      if (p != null) {
+        try { p.destroy(); } catch (Throwable ignore) {}
+        try { p.destroyForcibly(); } catch (Throwable ignore) {}
+      }
+      return "ok";
     }
 
     @JavascriptInterface
@@ -610,9 +636,10 @@ public class MainActivity extends Activity {
         opt.inJustDecodeBounds = true;
         android.graphics.BitmapFactory.decodeFile(inFile.getAbsolutePath(), opt);
         int total = 0;
+        int tileN = ncnnTile > 0 ? ncnnTile : 64;
         if (opt.outWidth > 0 && opt.outHeight > 0) {
-          int tw = (opt.outWidth + 63) / 64;
-          int th = (opt.outHeight + 63) / 64;
+          int tw = (opt.outWidth + tileN - 1) / tileN;
+          int th = (opt.outHeight + tileN - 1) / tileN;
           total = tw * th * (realsr ? passes : passes * 5);
         }
         BufferedReader br = null;
@@ -631,7 +658,7 @@ public class MainActivity extends Activity {
           args.add("-i"); args.add(curIn.getAbsolutePath());
           args.add("-o"); args.add(stepOut.getAbsolutePath());
           args.add("-m"); args.add(modelDir.getAbsolutePath());
-          args.add("-t"); args.add("64");
+          args.add("-t"); args.add(String.valueOf(tileN));
           args.add("-g"); args.add("0");
           if (realsr) {
             args.add("-s"); args.add("2");
@@ -644,6 +671,8 @@ public class MainActivity extends Activity {
           pb.environment().put("LD_LIBRARY_PATH", nativeDir);
           pb.redirectErrorStream(true);
           Process proc = pb.start();
+          ncnnProc = proc;
+          if (ncnnCancelled) { proc.destroyForcibly(); }
           int lastPct = -1;
           if (br != null) br.close();
           br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
@@ -682,8 +711,12 @@ public class MainActivity extends Activity {
         }
 
         /* 5. 结果：PNG → data URL 交回页面（页面调 ncnnResult 取） */
+        ncnnProc = null;
         JSONObject o = new JSONObject();
-        if (exit == 0 && outFile.exists() && outFile.length() > 0) {
+        if (ncnnCancelled) {
+          o.put("ok", false);
+          o.put("error", "cancelled");
+        } else if (exit == 0 && outFile.exists() && outFile.length() > 0) {
           ByteArrayOutputStream bos = new ByteArrayOutputStream();
           FileInputStream fi = new FileInputStream(outFile);
           byte[] buf = new byte[16 * 1024];
@@ -705,13 +738,17 @@ public class MainActivity extends Activity {
         try {
           JSONObject o = new JSONObject();
           o.put("ok", false);
-          o.put("error", e.getMessage() == null ? "ncnn throw" : e.getMessage());
+          o.put("error", ncnnCancelled ? "cancelled"
+              : (e.getMessage() == null ? "ncnn throw" : e.getMessage()));
           ncnnResultJson = o.toString();
         } catch (Throwable ignore) {
-          ncnnResultJson = "{\"ok\":false,\"error\":\"ncnn throw\"}";
+          ncnnResultJson = ncnnCancelled
+              ? "{\"ok\":false,\"error\":\"cancelled\"}"
+              : "{\"ok\":false,\"error\":\"ncnn throw\"}";
         }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } finally {
+        ncnnProc = null;
         if (inFile != null) inFile.delete();
         if (outFile != null) outFile.delete();
         File d2 = (inFile != null) ? inFile.getParentFile() : null;

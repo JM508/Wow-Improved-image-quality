@@ -48,6 +48,9 @@
   var runBtn = document.getElementById("tol-run");
   var progWrap = document.getElementById("tol-prog");
   var bar = document.getElementById("tol-bar");
+  var ringFill = document.getElementById("tol-ring-fill");
+  var ringNum = document.getElementById("tol-ring-num");
+  var cancelBtn = document.getElementById("tol-cancel");
   var statusEl = document.getElementById("tol-status");
   var tipEl = document.getElementById("tol-tip");
   var outCard = document.getElementById("tol-outcard");
@@ -78,7 +81,8 @@
     lastMs: 0,         // 最近一次真实耗时（毫秒），导出日志里带上
     lastTiles: 0,
     lastSize: "",
-    lastModel: ""
+    lastModel: "",
+    cancelled: false   // 本轮是否被用户取消（原生与 wasm 共用）
   };
 
   function say(text) { if (statusEl) statusEl.textContent = text; }
@@ -87,11 +91,82 @@
     tipEl.textContent = text || "";
     tipEl.hidden = !text;
   }
+  /* 圆形进度环 + 平滑逼近。
+     原生 ncnn 推理很快（数秒），stdout 常常只吐出 1%、2% 就结束，
+     直接照真实值画会「1% → 2% → 瞬间 100%」。这里让显示值朝目标缓动，
+     原生模式下再按经过时间缓慢自动爬升（封顶 90%），到 done 才补满 100%，
+     观感连续、又不会假装完成。wasm 模式关掉自动爬升，跟真实分块进度走。 */
+  var RING_C = 2 * Math.PI * 52;   // 与 CSS stroke-dasharray 一致
+  var prog = { shown: 0, target: 0, raf: 0, auto: false, t0: 0, last: 0 };
+  function paintProg(p) {
+    p = Math.max(0, Math.min(100, p));
+    if (ringFill) {
+      ringFill.style.strokeDashoffset = String(RING_C * (1 - p / 100));
+    }
+    if (ringNum) ringNum.textContent = Math.round(p) + "%";
+    if (bar) bar.style.width = p + "%";   // 兼容旧横条（若有别处还留着）
+    var sp = document.getElementById("tol-status");
+    /* 数字不写进 status：状态行由调用方用 i18n 文案控制，避免覆盖 */
+  }
+  function progLoop(now) {
+    var d = prog;
+    var dt = d.last ? Math.min(200, now - d.last) : 16;
+    d.last = now;
+    var goal = d.target;
+    if (d.auto && goal < 90) {
+      /* 原生模式：按时间从 0 平滑爬向 90%，遇到真实锚点取较大者 */
+      var elapsed = (now - d.t0) / 1000;
+      var byTime = 90 * (1 - Math.exp(-elapsed / 6));   // 约 6 秒时间常数
+      goal = Math.max(goal, byTime);
+    }
+    if (d.shown < goal) {
+      var step = Math.max(0.6, (goal - d.shown) * 0.12);
+      d.shown = Math.min(goal, d.shown + step);
+    } else if (d.shown > goal) {
+      d.shown = Math.max(goal, d.shown - (d.shown - goal) * 0.3);
+    }
+    paintProg(d.shown);
+    if (d.shown < 99.5 || Math.abs(d.shown - d.target) > 0.5) {
+      d.raf = requestAnimationFrame(progLoop);
+    } else {
+      d.raf = 0;
+    }
+  }
   function progress(pct, show) {
     if (!progWrap) return;
     progWrap.hidden = !show;
-    if (show && bar) bar.style.width = Math.max(0, Math.min(100, pct)) + "%";
+    if (!show) {
+      if (prog.raf) cancelAnimationFrame(prog.raf);
+      prog.raf = 0; prog.shown = 0; prog.target = 0; prog.t0 = 0; prog.last = 0;
+      paintProg(0);
+      return;
+    }
+    pct = Math.max(0, Math.min(100, pct || 0));
+    if (pct > prog.target) prog.target = pct;
+    if (!prog.raf) {
+      prog.t0 = Date.now(); prog.last = 0;
+      prog.raf = requestAnimationFrame(progLoop);
+    }
   }
+  function progressMode(autoClimb) {
+    prog.auto = !!autoClimb;
+  }
+  function setCancelVisible(on) {
+    if (cancelBtn) cancelBtn.hidden = !on;
+  }
+  /* 取消本轮推理。原生走 ncnnCancel（杀子进程，原生会回 error:"cancelled"），
+     wasm 路径无法真正中断计算线程，靠 state.cancelled 让进度回调抛错退出。 */
+  function cancelRun() {
+    if (!state.busy || state.cancelled) return;
+    state.cancelled = true;
+    setCancelVisible(false);
+    if (window.WowNative && typeof window.WowNative.ncnnCancel === "function") {
+      try { window.WowNative.ncnnCancel(); } catch (e) {}
+    }
+    say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
+    notify(-1);
+  }
+  if (cancelBtn) cancelBtn.addEventListener("click", cancelRun);
   /* 计算期间别让屏幕熄灭：一旦熄屏，系统会把后台的页面冻住，
      进度条就像卡死一样，实测同一个模型能多等好几倍时间。 */
   function busy(on) {
@@ -356,6 +431,20 @@
     /* 不再按尺寸拒绝：原图多大就按多大算。超大图会在解码或计算阶段失败，
        失败信息照常显示在状态行，不会静默卡住。 */
     createImageBitmap(file).then(function (bmp) {
+      /* 超大图内存保护：长边超过阈值时先问一句，避免直接 OOM 崩溃 */
+      var p = perfCfg();
+      var maxSide = Math.max(bmp.width, bmp.height);
+      if (p && p.memGuard && maxSide > p.memLimit) {
+        var msg = "图片长边 " + maxSide + " 像素，超过内存保护阈值 " + p.memLimit
+          + "，继续可能导致应用闪退。仍要处理吗？";
+        var ok = true;
+        try { ok = window.confirm(msg); } catch (e) { ok = false; }
+        if (!ok) {
+          try { bmp.close(); } catch (e) {}
+          say("已跳过这张超大图，可在「性能与内存保护」里调整阈值");
+          return;
+        }
+      }
       state.bitmap = bmp;
       state.inW = bmp.width;
       state.inH = bmp.height;
@@ -411,7 +500,13 @@
      安卓壳里有原生 ncnn 推理（Vulkan GPU，参考 Pixiv-Shaft 的实现），
      比 wasm 单线程 CPU 快一个量级。检测到原生桥就整条走原生，
      检测不到（网页版 / 老安装包）原样走下面的 wasm 链路。 */
+  function perfCfg() {
+    return window.__wowPerf || null;
+  }
   function nativeReady() {
+    /* 用户在「性能与内存保护」里选了 WASM 回退，就放弃原生 GPU 通道 */
+    var p = perfCfg();
+    if (p && p.backend === "wasm") return false;
     return !!(window.WowNative
       && typeof window.WowNative.ncnnStart === "function"
       && typeof window.WowNative.ncnnResult === "function");
@@ -443,8 +538,11 @@
     var model = pickModel();
     var f = FACTOR[model];
     state.busy = true;
+    state.cancelled = false;
     if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
     progress(0, true);
+    progressMode(true);       // 原生进度稀疏，按时间平滑爬升
+    setCancelVisible(true);
     tip("");
 
     var out = null;
@@ -480,14 +578,27 @@
             var r = null;
             try { r = JSON.parse(window.WowNative.ncnnResult()); } catch (e) { }
             if (!r || !r.ok) {
-              reject(new Error((r && r.error) || "native fail"));
+              var em = (r && r.error) || "native fail";
+              if (state.cancelled || em === "cancelled") {
+                var ce = new Error("cancelled"); ce.cancelled = true; reject(ce);
+              } else {
+                reject(new Error(em));
+              }
               return;
             }
             fetch(r.data).then(function (res) { return res.blob(); })
               .then(function (b) { return createImageBitmap(b); })
               .then(resolve, reject);
           };
-          var st = window.WowNative.ncnnStart(dataUrl, model, f);
+          var p = perfCfg();
+          var tile = p ? p.tile : 64;
+          /* 优先用带 tile 参数的扩展入口，老包没有就回退原始 3 参方法 */
+          var st;
+          if (typeof window.WowNative.ncnnStartEx === "function") {
+            st = window.WowNative.ncnnStartEx(dataUrl, model, f, tile);
+          } else {
+            st = window.WowNative.ncnnStart(dataUrl, model, f);
+          }
           if (st !== "started") reject(new Error("native " + st));
         });
       })
@@ -514,6 +625,8 @@
         }
         progress(100, true);
         state.busy = false;
+        state.cancelled = false;
+        setCancelVisible(false);
         if (runBtn) { runBtn.disabled = false; runBtn.classList.remove("is-busy"); }
         try { if (out) out.close(); } catch (e) { }
         out = null;
@@ -522,9 +635,15 @@
         stopTimer();
         busy(false);
         notify(-1);
-        say("失败了：" + ((err && err.message) || String(err)));
+        setCancelVisible(false);
+        if (err && err.cancelled) {
+          say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
+        } else {
+          say("失败了：" + ((err && err.message) || String(err)));
+        }
         progress(0, false);
         state.busy = false;
+        state.cancelled = false;
         if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
         try { if (out) out.close(); } catch (e) { }
       });
@@ -545,9 +664,12 @@
     }
     var model = pickModel();
     state.busy = true;
+    state.cancelled = false;
     if (runBtn) { runBtn.disabled = true; runBtn.classList.add("is-busy"); }
     say("准备中…");
     progress(0, true);
+    progressMode(false);      // wasm 有真实分块进度，不做时间爬升
+    setCancelVisible(true);
     tip("");
 
     var capped = null;
@@ -591,6 +713,9 @@
         state.timer = timer;
         return up.upscale(capped, {
           onProgress: function (pct) {
+            if (state.cancelled) {
+              var ce = new Error("cancelled"); ce.cancelled = true; throw ce;
+            }
             var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
             state.progress = p;
             progress(PRE_PCT + p * (100 - PRE_PCT) / 100, true);
@@ -628,6 +753,8 @@
         /* 完成后的话术由 draw() 的打包回调负责（「正在打包图片…」→「完成，可以保存了」），
            这里不再写，否则会把「正在打包」覆盖成「完成」，点下去还是空链接。 */
         state.busy = false;
+        state.cancelled = false;
+        setCancelVisible(false);
         if (runBtn) { runBtn.disabled = false; runBtn.classList.remove("is-busy"); }
         /* 结果已画进 canvas，位图立刻还给浏览器 */
         try { if (out) out.close(); } catch (e) {}
@@ -640,9 +767,15 @@
         stopTimer();
         busy(false);
         notify(-1);
-        say("失败了：" + ((err && err.message) || String(err)));
+        setCancelVisible(false);
+        if (err && err.cancelled) {
+          say(window.__wowI18n ? window.__wowI18n.t("cancelled") : "已取消");
+        } else {
+          say("失败了：" + ((err && err.message) || String(err)));
+        }
         progress(0, false);
         state.busy = false;
+        state.cancelled = false;
         if (runBtn) { runBtn.disabled = !state.bitmap; runBtn.classList.remove("is-busy"); }
         try { if (out) out.close(); } catch (e) {}
         if (capped && capped !== state.bitmap) { try { capped.close(); } catch (e) {} }

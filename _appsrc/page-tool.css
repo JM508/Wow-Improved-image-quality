@@ -124,21 +124,67 @@
 }
 .tool-run.is-busy { opacity: 0.7; }
 
+/* 圆形进度环（学 Pixiv-Shaft 的 SeamlessCircularProgressIndicator）：
+   整圈用 SVG circle + stroke-dasharray 画，stroke-dashoffset 随百分比平滑收拢。
+   原生推理常常只推 1%、2% 就结束，光靠真实值会「跳一下就满」，
+   所以前端在 progress() 里做平滑逼近：真实值当锚点，间隔按时间缓动爬升。 */
 .tool-prog {
-  height: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
   margin-top: 14px;
-  overflow: hidden;
-  background: var(--tertiary, #e6e6e6);
-  border-radius: 999px;
 }
-.tool-prog-bar {
-  width: 0;
+.tool-ring {
+  position: relative;
+  width: 96px;
+  height: 96px;
+}
+.tool-ring-svg {
+  width: 100%;
   height: 100%;
-  background: #4f8cff;
-  border-radius: 999px;
-  /* 0.45s 让计算阶段的分块进度看起来是连续走的（原先 25% 一跳） */
-  transition: width 0.45s ease;
+  transform: rotate(-90deg);   /* 从 12 点方向起画 */
 }
+.tool-ring-track,
+.tool-ring-fill {
+  fill: none;
+  stroke-width: 8;
+}
+.tool-ring-track { stroke: var(--tertiary, #e6e6e6); }
+.tool-ring-fill {
+  stroke: #4f8cff;
+  stroke-linecap: round;
+  /* 周长 2πr = 2π·52 ≈ 326.73；offset 由 JS 设，这里只管平滑过渡 */
+  stroke-dasharray: 326.73;
+  stroke-dashoffset: 326.73;
+  transition: stroke-dashoffset 0.25s linear;
+}
+.tool-ring-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text, #1a1c1f);
+}
+.tool-cancel {
+  min-height: 40px;
+  padding: 0 22px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--secondary, #777);
+  background: transparent;
+  border: 1px solid var(--border, #e0e0e0);
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tool-cancel[hidden] { display: none; }
+.tool-cancel:active { background: var(--tertiary, #ececec); }
 .tool-status { margin: 10px 0 0; min-height: 18px; font-size: 13px; text-align: center; color: var(--secondary, #777); }
 .tool-tip { margin: 6px 0 0; font-size: 12px; text-align: center; color: #c08a00; }
 
