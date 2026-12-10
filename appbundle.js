@@ -377,17 +377,16 @@ const SETTINGS_CSS = `
 }
 .st-sup-note p { margin: 0; }
 .st-sup-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent, #0a84ff); }
-/* ══ 历史记录 ══ */
-.tool-hist { margin-top: 24px; }
-.tool-hist-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.tool-hist-t { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; color: var(--secondary, #8e8e93); }
-.tool-hist-clear {
-  padding: 4px 2px; font: inherit; font-size: 13px;
-  color: var(--primary, #4f8cff); background: none; border: 0; cursor: pointer;
+/* ══ 历史记录（设置里的二级页）══ */
+#st-hist .st-bar { grid-template-columns: 44px 1fr auto; padding-right: 12px; }
+.st-hist-pick {
+  justify-self: end; min-height: 36px; padding: 0 10px;
+  font: inherit; font-size: 14px; color: var(--primary, #4f8cff);
+  background: transparent; border: 0; border-radius: 10px; cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.tool-hist-clear[hidden] { display: none; }
-.tool-hist-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.st-hist-pick:active { background: rgba(127, 127, 127, 0.12); }
+.tool-hist-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-top: 8px; }
 .tool-hist-cell {
   position: relative; padding: 0; overflow: hidden; aspect-ratio: 1 / 1;
   background: var(--tertiary, #ececec); border: 0; border-radius: 12px;
@@ -400,8 +399,36 @@ const SETTINGS_CSS = `
   font-variant-numeric: tabular-nums;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.62), transparent);
 }
-.tool-hist-empty { margin: 0; padding: 20px 0; font-size: 13px; text-align: center; color: var(--secondary, #8e8e93); }
+/* 选择模式：选中描边 + 右上角勾 */
+.tool-hist-cell.is-sel { outline: 3px solid var(--primary, #4f8cff); outline-offset: -3px; }
+.tool-hist-tick {
+  display: none; position: absolute; top: 6px; right: 6px;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--primary, #4f8cff); border: 2px solid #fff;
+  align-items: center; justify-content: center;
+}
+.tool-hist-cell.is-sel .tool-hist-tick { display: flex; }
+.tool-hist-tick::after {
+  content: ""; width: 6px; height: 10px; margin-top: -2px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.tool-hist-empty { margin: 0; padding: 40px 0; font-size: 13px; text-align: center; color: var(--secondary, #8e8e93); }
 .tool-hist-empty[hidden] { display: none; }
+/* 右下角删除：进选择模式才出现 */
+.st-hist-actions {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 84;
+  display: flex; justify-content: center;
+  padding: 12px 16px calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 16px);
+  background: linear-gradient(to top, var(--page, #f3f4f6) 55%, transparent);
+}
+.st-hist-actions[hidden] { display: none; }
+.st-hist-del {
+  min-width: 160px; min-height: 44px; padding: 0 24px;
+  font: inherit; font-size: 15px; font-weight: 600; color: #fff;
+  background: #d94841; border: 0; border-radius: 999px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-hist-del:disabled { opacity: 0.45; cursor: default; }
 
 /* 查看大图：整层盖住，顶部与底部让开系统栏 */
 .tool-view { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgba(8, 10, 14, 0.975); }
@@ -425,7 +452,6 @@ const SETTINGS_CSS = `
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .tool-view-btn.is-save { background: var(--primary, #4f8cff); border-color: transparent; }
-.tool-view-btn.is-del { color: #ffb4ab; border-color: rgba(255, 180, 171, 0.42); }
 
 .st-sup-thanks {
   margin: 18px 0 0; text-align: center;
@@ -448,16 +474,26 @@ const SETTINGS_CSS = `
 }
 `;
 
-/* 历史记录：算过的图由原生存一份，页面只负责列出来、点开看、删掉。
-   站点版没有这套东西（没有原生存储），整块由脚本判断能力后显示。 */
+/* 历史记录页：设置里的二级页，从通用设置点进来。
+   数据仍由原生存一份，站点版没有这套东西（没有原生存储），整块由脚本判断能力后显示。 */
 const HISTORY_HTML = `
-  <section class="tool-hist" id="tol-hist" hidden>
-    <div class="tool-hist-h">
-      <span class="tool-hist-t">历史记录</span>
-      <button type="button" class="tool-hist-clear" id="tol-hist-clear">清空</button>
+  <section class="st-page" id="st-hist" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-hist-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">历史记录</h2>
+      <button type="button" class="st-hist-pick" id="st-hist-pick">选择</button>
+    </header>
+    <div class="st-body">
+      <div class="tool-hist-grid" id="tol-hist-grid"></div>
+      <p class="tool-hist-empty" id="tol-hist-empty">还没有记录，算过的图会留在这里</p>
     </div>
-    <div class="tool-hist-grid" id="tol-hist-grid"></div>
-    <p class="tool-hist-empty" id="tol-hist-empty">还没有记录，算过的图会留在这里</p>
+    <div class="st-hist-actions" id="st-hist-actions" hidden>
+      <button type="button" class="st-hist-del" id="st-hist-del" disabled>删除</button>
+    </div>
   </section>`;
 
 const HISTORY_VIEW = `
@@ -469,7 +505,6 @@ const HISTORY_VIEW = `
   <div class="tool-view-bar">
     <span class="tool-view-meta" id="tol-view-meta"></span>
     <button type="button" class="tool-view-btn is-save" id="tol-view-save">保存</button>
-    <button type="button" class="tool-view-btn is-del" id="tol-view-del">删除</button>
   </div>
 </div>`;
 
@@ -507,6 +542,16 @@ const SETTINGS_HTML = (aboutList) => `
             <span class="st-row-s">应用界面的显示语言</span>
           </span>
           <span class="st-row-v" id="st-lang-val">跟随系统</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <button type="button" class="st-row" id="st-go-hist">
+          <span class="st-row-t is-col">
+            <span>画质提升历史记录</span>
+            <span class="st-row-s">查看以前提升过的图片</span>
+          </span>
+          <span class="st-row-v" id="st-hist-count"></span>
           <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
@@ -608,6 +653,8 @@ const SETTINGS_HTML = (aboutList) => `
       </div>
     </div>
   </section>
+
+  ${HISTORY_HTML}
 
   <section class="st-page" id="st-theme" hidden>
     <header class="st-bar">
@@ -962,6 +1009,7 @@ const SETTINGS_JS = `
   var pageLang = document.getElementById("st-lang");
   var pagePerf = document.getElementById("st-perf");
   var pageSupport = document.getElementById("st-support");
+  var pageHist = document.getElementById("st-hist");
   var steps = [];
 
   function showPage(name) {
@@ -970,8 +1018,10 @@ const SETTINGS_JS = `
     pageLang.hidden = name !== "lang";
     pagePerf.hidden = name !== "perf";
     pageSupport.hidden = name !== "support";
+    pageHist.hidden = name !== "hist";
     layer.scrollTop = 0;
     if (name === "lang") renderLang();
+    if (name === "hist" && typeof window.__wowHistReload === "function") window.__wowHistReload();
     render();
   }
   function openLayer() {
@@ -1039,6 +1089,12 @@ const SETTINGS_JS = `
   });
   document.getElementById("st-go-support").addEventListener("click", function () {
     push("support");
+  });
+  document.getElementById("st-hist-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
+  document.getElementById("st-go-hist").addEventListener("click", function () {
+    push("hist");
   });
 
   /* 支持开发：收款码随包放在 assets/support 下，安卓侧直接读这份资源写进相册，
@@ -1730,15 +1786,21 @@ const SETTINGS_JS = `
 
   /* ── 历史记录 ─────────────────────────────────────────
      算完一张图，tools.js 会回调 __wowHistoryAdd（站点没有原生存储，不定义就跳过）。
-     这里把画布转成 webp 交给原生落盘，再刷新下面的网格。 */
-  var histBox = document.getElementById("tol-hist");
+     列表做成设置「通用」里的入口 + 二级页，右上角进选择模式可批量删除。 */
   var histGrid = document.getElementById("tol-hist-grid");
   var histEmpty = document.getElementById("tol-hist-empty");
-  var histClear = document.getElementById("tol-hist-clear");
+  var histPick = document.getElementById("st-hist-pick");
+  var histActions = document.getElementById("st-hist-actions");
+  var histDel = document.getElementById("st-hist-del");
+  var histCount = document.getElementById("st-hist-count");
+  var histEntry = document.getElementById("st-go-hist");
   var viewBox = document.getElementById("tol-view");
   var viewImg = document.getElementById("tol-view-img");
   var viewMeta = document.getElementById("tol-view-meta");
   var viewId = "";
+  var picking = false;
+  var picked = Object.create(null);
+  var histList = [];
 
   function canHist() {
     return !!(window.WowNative && typeof window.WowNative.historyList === "function");
@@ -1767,17 +1829,29 @@ const SETTINGS_JS = `
     return out;
   }
 
+  function syncPickUi() {
+    if (histPick) histPick.textContent = picking ? "取消" : "选择";
+    if (histActions) histActions.hidden = !picking;
+    if (histDel) {
+      var n = 0;
+      for (var k in picked) if (picked[k]) n++;
+      histDel.disabled = n === 0;
+      histDel.textContent = n ? ("删除 (" + n + ")") : "删除";
+    }
+  }
+
   function renderHist(list) {
     if (!histGrid) return;
+    histList = list;
     histGrid.innerHTML = "";
     histEmpty.hidden = list.length > 0;
-    if (histClear) histClear.hidden = list.length === 0;
+    if (histCount) histCount.textContent = list.length ? (list.length + " 张") : "";
     for (var i = 0; i < list.length; i++) {
       (function (it) {
         var cell = document.createElement("button");
         cell.type = "button";
-        cell.className = "tool-hist-cell";
-        cell.setAttribute("aria-label", "查看这张图");
+        cell.className = "tool-hist-cell" + (picked[it.id] ? " is-sel" : "");
+        cell.setAttribute("aria-label", picking ? "选择这张图" : "查看这张图");
         var im = document.createElement("img");
         im.alt = "";
         im.loading = "lazy";
@@ -1787,15 +1861,27 @@ const SETTINGS_JS = `
         cap.className = "tool-hist-cap";
         cap.textContent = histCap(it);
         cell.appendChild(cap);
-        cell.addEventListener("click", function () { openView(it.id, it); });
+        var tick = document.createElement("span");
+        tick.className = "tool-hist-tick";
+        cell.appendChild(tick);
+        cell.addEventListener("click", function () {
+          if (picking) {
+            if (picked[it.id]) delete picked[it.id];
+            else picked[it.id] = true;
+            cell.classList.toggle("is-sel", !!picked[it.id]);
+            syncPickUi();
+          } else {
+            openView(it.id, it);
+          }
+        });
         histGrid.appendChild(cell);
       })(list[i]);
     }
+    syncPickUi();
   }
 
   function loadHist() {
-    if (!canHist() || !histBox) return;
-    histBox.hidden = false;
+    if (!canHist()) return;
     var list = [];
     try { list = JSON.parse(native("historyList") || "[]") || []; } catch (e) { list = []; }
     renderHist(list);
@@ -1831,12 +1917,6 @@ const SETTINGS_JS = `
     viewBox.addEventListener("click", function (e) {
       if (e.target === viewBox) closeView();
     });
-    document.getElementById("tol-view-del").addEventListener("click", function () {
-      if (!viewId) return;
-      native("historyDelete", viewId);
-      closeView();
-      loadHist();
-    });
     document.getElementById("tol-view-save").addEventListener("click", function () {
       if (!viewId || !viewImg) return;
       /* 两个实参，不能走 native() 那个只带一个参数的包装 */
@@ -1846,10 +1926,34 @@ const SETTINGS_JS = `
     });
   }
 
-  if (histClear) {
-    histClear.addEventListener("click", function () {
-      native("historyClear");
+  /* 右上角「选择 / 取消」：进选择模式可多选，取消时清掉勾选 */
+  if (histPick) {
+    histPick.addEventListener("click", function () {
+      picking = !picking;
+      picked = Object.create(null);
+      var cells = histGrid ? histGrid.querySelectorAll(".tool-hist-cell") : [];
+      for (var i = 0; i < cells.length; i++) {
+        cells[i].classList.remove("is-sel");
+        cells[i].setAttribute("aria-label", picking ? "选择这张图" : "查看这张图");
+      }
+      syncPickUi();
+    });
+  }
+
+  /* 右下角「删除」：只删勾中的，删完退回普通模式 */
+  if (histDel) {
+    histDel.addEventListener("click", function () {
+      var ids = [];
+      for (var k in picked) if (picked[k]) ids.push(k);
+      if (!ids.length) return;
+      for (var i = 0; i < ids.length; i++) {
+        try { native("historyDelete", ids[i]); } catch (e) {}
+      }
+      picking = false;
+      picked = Object.create(null);
+      syncPickUi();
       loadHist();
+      toast("已删除 " + ids.length + " 张");
     });
   }
 
@@ -1872,6 +1976,9 @@ const SETTINGS_JS = `
   };
 
   loadHist();
+  window.__wowHistReload = loadHist;
+  /* 站点版没有原生存储，入口不显示 */
+  if (!canHist() && histEntry) histEntry.hidden = true;
 
   apply();
   refreshCache();
@@ -1908,9 +2015,6 @@ function page() {
     '<div class="tool-root" id="tool-upscale">\n' + GEAR
   );
   must(markup !== body, "工具容器标记变了，设置齿轮插不进去");
-  /* 历史记录放在工具容器里、最后一张卡之后：跟内容同宽、一起滚动 */
-  must(/(<\/div>)\s*$/.test(markup), "工具容器结尾不是单个 </div>");
-  const withHist = markup.replace(/(<\/div>)\s*$/, HISTORY_HTML + "\n$1\n");
   const i18nScript = buildI18nScript();
 
   return `<!DOCTYPE html>
@@ -2002,7 +2106,7 @@ ${SETTINGS_CSS}
 </head>
 <body>
 <div id="app">
-${withHist}
+${markup}
 </div>
 ${SETTINGS_HTML(bundle.about)}
 ${HISTORY_VIEW}
