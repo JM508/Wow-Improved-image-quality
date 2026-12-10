@@ -842,6 +842,20 @@
           dlLink.setAttribute("href", state.outUrl);
           dlLink.setAttribute("aria-disabled", "false");
           say("完成，可以保存了");
+          /* 应用版在这里留一份历史（页面注入了 __wowHistoryAdd）；
+             站点版没有这个钩子，什么也不做。延后一拍，别挡住「完成」的提示。 */
+          if (window.__wowHistoryAdd) {
+            var hc = canvas, hm = pickModel();
+            setTimeout(function () {
+              if (!hc || !hc.width) return;
+              try {
+                window.__wowHistoryAdd(hc, {
+                  model: hm, scale: FACTOR[hm] || 2, name: state.name,
+                  ow: state.inW, oh: state.inH, w: hc.width, h: hc.height
+                });
+              } catch (e) {}
+            }, 0);
+          }
         }, "image/png");
       } else {
         /* 极老的浏览器没有 toBlob，退回同步 toDataURL（会卡一下，但至少点得动） */

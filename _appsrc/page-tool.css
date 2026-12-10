@@ -39,8 +39,8 @@
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .tool-model input { position: absolute; opacity: 0; pointer-events: none; }
-.tool-model.is-on { border-color: #4f8cff; background: rgba(79, 140, 255, 0.1); }
-.tool-model:focus-within { outline: 2px solid #4f8cff; outline-offset: 2px; }
+.tool-model.is-on { border-color: var(--accent, #4f8cff); background: var(--accent-soft, rgba(79, 140, 255, 0.1)); }
+.tool-model:focus-within { outline: 2px solid var(--accent, #4f8cff); outline-offset: 2px; }
 .tool-model-n { font-size: 14px; font-weight: 700; }
 .tool-model-d { font-size: 12px; line-height: 1.45; color: var(--secondary, #888); }
 
@@ -60,9 +60,9 @@
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-.tool-drop:hover, .tool-drop.is-over { border-color: #4f8cff; background: rgba(79, 140, 255, 0.08); }
-.tool-drop:focus-visible { outline: 2px solid #4f8cff; outline-offset: 3px; }
-.tool-drop-ico { margin-bottom: 4px; color: #4f8cff; }
+.tool-drop:hover, .tool-drop.is-over { border-color: var(--accent, #4f8cff); background: var(--accent-soft, rgba(79, 140, 255, 0.08)); }
+.tool-drop:focus-visible { outline: 2px solid var(--accent, #4f8cff); outline-offset: 3px; }
+.tool-drop-ico { margin-bottom: 4px; color: var(--accent, #4f8cff); }
 .tool-drop-t { font-size: 15px; font-weight: 700; }
 .tool-drop-s { font-size: 13px; color: var(--secondary, #888); }
 .tool-pick {
@@ -75,7 +75,7 @@
   border-radius: 10px;
   transition: border-color 0.15s ease;
 }
-.tool-drop:hover .tool-pick { border-color: #4f8cff; }
+.tool-drop:hover .tool-pick { border-color: var(--accent, #4f8cff); }
 /* 选好图之后：占位文案收起，换成缩略图（2026-11-21 起） */
 .tool-drop-img {
   display: block;
@@ -108,13 +108,13 @@
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: #4f8cff;
-  background: rgba(79, 140, 255, 0.12);
+  color: var(--accent, #4f8cff);
+  background: var(--accent-soft, rgba(79, 140, 255, 0.12));
   border-radius: 9px;
 }
 /* 没选图时整行收掉，别留一条空白把按钮顶下去 */
 .tool-fileinfo:empty { display: none; }
-html[data-theme="dark"] .tool-fileinfo { color: #8fb8ff; background: rgba(110, 168, 255, 0.16); }
+html[data-theme="dark"] .tool-fileinfo { color: var(--accent, #8fb8ff); background: var(--accent-soft, rgba(110, 168, 255, 0.16)); }
 
 /* 主按钮 */
 .tool-run {
@@ -124,14 +124,14 @@ html[data-theme="dark"] .tool-fileinfo { color: #8fb8ff; background: rgba(110, 1
   font-family: inherit;
   font-size: 16px;
   font-weight: 700;
-  color: #fff;
-  background: #4f8cff;
-  border: 1px solid #4f8cff;
+  color: var(--on-primary, #fff);
+  background: var(--accent, #4f8cff);
+  border: 1px solid var(--accent, #4f8cff);
   border-radius: 16px;
   cursor: pointer;
   transition: background-color 0.15s ease, opacity 0.15s ease;
 }
-.tool-run:hover:not([disabled]) { background: #3574ec; border-color: #3574ec; }
+.tool-run:hover:not([disabled]) { filter: brightness(0.92); }
 /* 没选图时是「不可用」而不是「隐藏」，位置固定，选完图不会跳一下 */
 .tool-run[disabled] {
   color: var(--secondary, #888);
@@ -191,7 +191,7 @@ html[data-theme="dark"] .tool-fileinfo { color: #8fb8ff; background: rgba(110, 1
 }
 .tool-ring-track { stroke: rgba(255, 255, 255, 0.22); }
 .tool-ring-fill {
-  stroke: #6ea8ff;
+  stroke: var(--accent, #6ea8ff);
   stroke-linecap: round;
   /* 周长 2πr = 2π·52 ≈ 326.73；offset 由 JS 设，这里只管平滑过渡 */
   stroke-dasharray: 326.73;

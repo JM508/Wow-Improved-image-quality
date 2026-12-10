@@ -73,7 +73,7 @@ const SETTINGS_CSS = `
    位置让开刘海，孔挖页面底色 */
 .st-gear {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  top: calc(var(--sat, env(safe-area-inset-top, 0px)) + 8px);
   right: 12px;
   z-index: 30;
   display: flex; align-items: center; justify-content: center;
@@ -91,7 +91,7 @@ const SETTINGS_CSS = `
   position: fixed; inset: 0; z-index: 80;
   overflow-y: auto; -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  padding-bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 28px);
   background: var(--page, #f3f4f6);
   color: var(--text, #1a1c1f);
 }
@@ -102,8 +102,8 @@ const SETTINGS_CSS = `
 .st-bar {
   position: sticky; top: 0; z-index: 3;
   display: grid; grid-template-columns: 44px 1fr 44px; align-items: center;
-  height: calc(56px + env(safe-area-inset-top, 0px));
-  padding: env(safe-area-inset-top, 0px) 6px 0;
+  height: calc(56px + var(--sat, env(safe-area-inset-top, 0px)));
+  padding: var(--sat, env(safe-area-inset-top, 0px)) 6px 0;
   background: var(--page, #f3f4f6);
 }
 .st-title {
@@ -197,11 +197,6 @@ const SETTINGS_CSS = `
 }
 
 /* 性能与内存保护页 */
-.st-perf-seg { display: flex; gap: 8px; }
-.st-perf-seg .st-seg-b {
-  min-height: 34px; min-width: 58px; flex: 0 0 auto;
-  padding: 0 12px; font-size: 13px; border-radius: 8px;
-}
 .st-sel {
   flex: 0 0 auto; min-width: 92px; min-height: 34px; padding: 0 8px;
   font: inherit; font-size: 14px;
@@ -237,7 +232,7 @@ const SETTINGS_CSS = `
 .st-sw.is-on .st-sw-k { transform: translateX(20px); }
 
 .st-toast {
-  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+  position: fixed; left: 50%; bottom: calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 34px);
   z-index: 120; max-width: 78vw;
   margin: 0; padding: 10px 18px;
   font-size: 13px; line-height: 1.4; color: #fff;
@@ -382,6 +377,50 @@ const SETTINGS_CSS = `
 }
 .st-sup-note p { margin: 0; }
 .st-sup-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent, #0a84ff); }
+/* ══ 历史记录 ══ */
+.tool-hist { margin-top: 24px; }
+.tool-hist-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.tool-hist-t { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; color: var(--secondary, #8e8e93); }
+.tool-hist-clear {
+  padding: 4px 2px; font: inherit; font-size: 13px;
+  color: var(--primary, #4f8cff); background: none; border: 0; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tool-hist-clear[hidden] { display: none; }
+.tool-hist-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tool-hist-cell {
+  position: relative; padding: 0; overflow: hidden; aspect-ratio: 1 / 1;
+  background: var(--tertiary, #ececec); border: 0; border-radius: 12px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.tool-hist-cell img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tool-hist-cap {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 7px;
+  font-size: 10px; line-height: 1.3; text-align: left; color: #fff;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), transparent);
+}
+.tool-hist-empty { margin: 0; padding: 20px 0; font-size: 13px; text-align: center; color: var(--secondary, #8e8e93); }
+.tool-hist-empty[hidden] { display: none; }
+
+/* 查看大图：整层盖住，顶部与底部让开系统栏 */
+.tool-view { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgba(8, 10, 14, 0.94); }
+.tool-view[hidden] { display: none; }
+.tool-view-top { display: flex; justify-content: flex-end; padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 8px) 12px 8px; }
+.tool-view-img { flex: 1 1 auto; width: 100%; min-height: 0; object-fit: contain; }
+.tool-view-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 14px);
+}
+.tool-view-meta { flex: 1 1 auto; font-size: 12px; color: rgba(255, 255, 255, 0.72); font-variant-numeric: tabular-nums; }
+.tool-view-btn {
+  min-height: 38px; padding: 0 18px; font: inherit; font-size: 14px; font-weight: 600;
+  color: #fff; background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 999px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.tool-view-btn.is-save { background: var(--primary, #4f8cff); border-color: transparent; }
+.tool-view-btn.is-del { color: #ffb4ab; border-color: rgba(255, 180, 171, 0.42); }
 
 .st-sup-thanks {
   margin: 18px 0 0; text-align: center;
@@ -403,6 +442,31 @@ const SETTINGS_CSS = `
   .st-body { padding: 0 12px; }
 }
 `;
+
+/* 历史记录：算过的图由原生存一份，页面只负责列出来、点开看、删掉。
+   站点版没有这套东西（没有原生存储），整块由脚本判断能力后显示。 */
+const HISTORY_HTML = `
+  <section class="tool-hist" id="tol-hist" hidden>
+    <div class="tool-hist-h">
+      <span class="tool-hist-t">历史记录</span>
+      <button type="button" class="tool-hist-clear" id="tol-hist-clear">清空</button>
+    </div>
+    <div class="tool-hist-grid" id="tol-hist-grid"></div>
+    <p class="tool-hist-empty" id="tol-hist-empty">还没有记录，算过的图会留在这里</p>
+  </section>`;
+
+const HISTORY_VIEW = `
+<div class="tool-view" id="tol-view" hidden>
+  <div class="tool-view-top">
+    <button type="button" class="tool-view-btn" id="tol-view-x">关闭</button>
+  </div>
+  <img class="tool-view-img" id="tol-view-img" alt="历史记录中的图片">
+  <div class="tool-view-bar">
+    <span class="tool-view-meta" id="tol-view-meta"></span>
+    <button type="button" class="tool-view-btn is-save" id="tol-view-save">保存</button>
+    <button type="button" class="tool-view-btn is-del" id="tol-view-del">删除</button>
+  </div>
+</div>`;
 
 const SETTINGS_HTML = (aboutList) => `
 <div class="st-layer" id="st-layer" hidden>
@@ -709,16 +773,6 @@ const SETTINGS_HTML = (aboutList) => `
           <button type="button" class="st-sw" id="st-sw-gpu" role="switch"
                   aria-checked="true" aria-label="GPU 加速"><span class="st-sw-k"></span></button>
         </div>
-        <div class="st-row" id="st-backend">
-          <span class="st-row-t is-col">
-            <span>推理后端</span>
-            <span class="st-row-s">选择计算方式</span>
-          </span>
-          <button type="button" class="st-perf-seg" id="st-backend-seg">
-            <span class="st-seg-b" data-backend="vulkan" aria-checked="true">Vulkan</span>
-            <span class="st-seg-b" data-backend="wasm" aria-checked="false">WASM</span>
-          </button>
-        </div>
       </div>
 
       <p class="st-group">内存与分块</p>
@@ -859,14 +913,20 @@ const SETTINGS_JS = `
     var val = document.getElementById("st-theme-val");
     if (val) val.textContent = mode === "follow" ? tr("follow_system") : (mode === "dark" ? tr("dark") : tr("light"));
   }
-  /* 深浅切换后重新取色：系统色板浅色用 600、深色用 200 那档，
-     只取一次会停在启动时的那一档。跟在 syncBars 后面，原生才知道新深浅。 */
+  /* 深浅切换后重新取色：浅深两套色板一起拿回来，按当前深浅选一套铺上。
+     跟在 syncBars 后面，原生才知道新深浅。 */
   function syncAccent() {
     var raw = native("getThemeColor");
     if (!raw) return;
     try {
       var t = JSON.parse(raw);
-      if (t && t.supported && t.accent) applyAccent(t.accent);
+      if (t && t.dynamic && t.light && t.dark) {
+        pal = { light: t.light, dark: t.dark };
+        applyPalette();
+      } else {
+        pal = null;
+        clearPalette();
+      }
     } catch (e) {}
   }
   function apply() {
@@ -1280,7 +1340,6 @@ const SETTINGS_JS = `
       var po = JSON.parse(pr);
       if (po) {
         if (typeof po.gpu === "boolean") perf.gpu = po.gpu;
-        if (po.backend === "vulkan" || po.backend === "wasm") perf.backend = po.backend;
         if (typeof po.tiling === "boolean") perf.tiling = po.tiling;
         if ([32,48,64,96,128].indexOf(po.tile) >= 0) perf.tile = po.tile;
         if (po.concurrency >= 1 && po.concurrency <= 4) perf.concurrency = po.concurrency;
@@ -1289,8 +1348,9 @@ const SETTINGS_JS = `
       }
     }
   } catch (e) {}
-  /* GPU 关掉等价于 WASM 后端，保持两者一致 */
-  if (!perf.gpu) perf.backend = "wasm";
+  /* 后端不再单独选：GPU 开着就走 Vulkan，关掉就回退 WASM。
+     旧版本存的 backend 字段直接忽略，免得开关显示开着、实际却在跑 WASM。 */
+  perf.backend = perf.gpu ? "vulkan" : "wasm";
   window.__wowPerf = perf;
 
   function savePerf() {
@@ -1303,11 +1363,6 @@ const SETTINGS_JS = `
     setSw(document.getElementById("st-sw-gpu"), perf.gpu);
     setSw(document.getElementById("st-sw-tiling"), perf.tiling);
     setSw(document.getElementById("st-sw-mem"), perf.memGuard);
-    var segs = document.querySelectorAll("#st-backend-seg .st-seg-b");
-    for (var i = 0; i < segs.length; i++) {
-      segs[i].setAttribute("aria-checked",
-        segs[i].getAttribute("data-backend") === perf.backend ? "true" : "false");
-    }
     var ts = document.getElementById("st-tile-sel");
     if (ts) ts.value = String(perf.tile);
     var cs = document.getElementById("st-conc-sel");
@@ -1322,14 +1377,6 @@ const SETTINGS_JS = `
   if (swGpu) swGpu.addEventListener("click", function () {
     perf.gpu = !perf.gpu;
     if (perf.gpu) perf.backend = "vulkan"; else perf.backend = "wasm";
-    savePerf();
-  });
-  var segBox = document.getElementById("st-backend-seg");
-  if (segBox) segBox.addEventListener("click", function (e) {
-    var b = e.target && e.target.closest ? e.target.closest(".st-seg-b") : null;
-    if (!b) return;
-    perf.backend = b.getAttribute("data-backend");
-    perf.gpu = perf.backend !== "wasm";
     savePerf();
   });
   var swTiling = document.getElementById("st-sw-tiling");
@@ -1486,7 +1533,7 @@ const SETTINGS_JS = `
     }
     if (ev.type === "downloaded") {
       up.phase = "done"; up.pct = 100;
-      up.version = d.versionName || installVer || up.version;
+      up.version = d.versionName || up.version;
       if (upVal) upVal.textContent = tr("update_installing", { v: up.version });
       renderDlg();
       /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位 */
@@ -1516,7 +1563,6 @@ const SETTINGS_JS = `
     if (!d || up.phase === "downloading" || up.phase === "verifying") return;
     up.phase = "downloading"; up.pct = 0; up.rel = d; up.version = d.versionName || "";
     up.where = ""; up.msg = "";
-    installVer = d.versionName || "";
     skipVersion("");  /* 主动下载新版就清掉旧的跳过记录 */
     if (upVal) upVal.textContent = "0%";
     renderDlg();
@@ -1593,13 +1639,54 @@ const SETTINGS_JS = `
   var toneSw = document.getElementById("st-sw-tone");
   var toneS = document.getElementById("st-tone-s");
 
-  function applyAccent(hex) {
-    if (!hex) return;
-    root.style.setProperty("--accent", hex);
-    /* 8 位十六进制自带透明度，浅底和深底都能用。
-       工具页的按钮和选中态吃的是 --primary，一并换掉，主题色才不止设置页生效。 */
-    root.style.setProperty("--accent-soft", hex + "24");
-    root.style.setProperty("--primary", hex);
+  /* 动态色彩：原生给的是系统整套色板（浅深各一套），这里按 Material 3 的角色
+     铺到页面变量上。照 YunX 的 dynamicLightColorScheme 做法，换壁纸后
+     primary / 容器 / 中性色一起变，不只是换一个强调色。 */
+  var pal = null;
+
+  function hexToRgb(h) {
+    var n = parseInt(String(h || "#000000").slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  /* 两色按比例混：系统色板只有 10 一档的粗粒度，卡片与页面的层次靠它补出来 */
+  function mixHex(a, b, t) {
+    var A = hexToRgb(a), B = hexToRgb(b);
+    var o = "#";
+    for (var i = 0; i < 3; i++) {
+      var v = Math.round(A[i] * (1 - t) + B[i] * t);
+      o += (v < 16 ? "0" : "") + v.toString(16);
+    }
+    return o;
+  }
+  function withAlpha(h, a) {
+    var c = hexToRgb(h);
+    return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")";
+  }
+
+  function applyPalette() {
+    if (!pal) return;
+    var dark = nowDark();
+    var p = dark ? pal.dark : pal.light;
+    if (!p) return;
+    var st = root.style;
+    st.setProperty("--primary", p.primary);
+    st.setProperty("--accent", p.primary);
+    st.setProperty("--on-primary", p.onPrimary);
+    st.setProperty("--accent-soft", withAlpha(p.primary, 0.14));
+    /* 页面底色与卡片：浅色页面压暗一点点、卡片留白；深色反过来 */
+    st.setProperty("--page", dark ? p.background : mixHex(p.background, p.onBackground, 0.035));
+    st.setProperty("--entry", dark ? mixHex(p.background, "#ffffff", 0.07) : p.background);
+    st.setProperty("--text", p.onBackground);
+    st.setProperty("--border", p.outlineVariant);
+    st.setProperty("--secondary", p.onSurfaceVariant);
+    st.setProperty("--tertiary", p.surfaceVariant);
+  }
+
+  /* 关掉动态色彩：把内联变量清干净，回到样式表里的默认蓝 */
+  function clearPalette() {
+    var names = ["--primary", "--accent", "--on-primary", "--accent-soft",
+      "--page", "--entry", "--text", "--border", "--secondary", "--tertiary"];
+    for (var i = 0; i < names.length; i++) root.style.removeProperty(names[i]);
   }
   function renderTone() { setSw(toneSw, toneOn); }
 
@@ -1608,7 +1695,6 @@ const SETTINGS_JS = `
     try {
       var t = JSON.parse(tone);
       toneOn = !!t.dynamic;
-      applyAccent(t.accent);
       if (!t.supported) {
         toneOn = false;
         if (toneSw) toneSw.setAttribute("aria-disabled", "true");
@@ -1632,10 +1718,129 @@ const SETTINGS_JS = `
       if (r === null) { toast(tr("tone_desktop")); return; }
       if (r === "unsupported") { toast(tr("tone_low")); return; }
       toneOn = want;
-      applyAccent(String(r));
+      syncAccent();
       renderTone();
     });
   }
+
+  /* ── 历史记录 ─────────────────────────────────────────
+     算完一张图，tools.js 会回调 __wowHistoryAdd（站点没有原生存储，不定义就跳过）。
+     这里把画布转成 webp 交给原生落盘，再刷新下面的网格。 */
+  var histBox = document.getElementById("tol-hist");
+  var histGrid = document.getElementById("tol-hist-grid");
+  var histEmpty = document.getElementById("tol-hist-empty");
+  var histClear = document.getElementById("tol-hist-clear");
+  var viewBox = document.getElementById("tol-view");
+  var viewImg = document.getElementById("tol-view-img");
+  var viewMeta = document.getElementById("tol-view-meta");
+  var viewId = "";
+
+  function canHist() {
+    return !!(window.WowNative && typeof window.WowNative.historyList === "function");
+  }
+
+  function histCap(it) {
+    var a = it.ow || 0, b = it.w || 0;
+    return (a && b) ? (a + "→" + b) : (it.scale ? (it.scale + "×") : "");
+  }
+
+  function renderHist(list) {
+    if (!histGrid) return;
+    histGrid.innerHTML = "";
+    histEmpty.hidden = list.length > 0;
+    if (histClear) histClear.hidden = list.length === 0;
+    for (var i = 0; i < list.length; i++) {
+      (function (it) {
+        var cell = document.createElement("button");
+        cell.type = "button";
+        cell.className = "tool-hist-cell";
+        cell.setAttribute("aria-label", "查看这张图");
+        var im = document.createElement("img");
+        im.alt = "";
+        im.loading = "lazy";
+        if (it.thumb) im.src = it.thumb;
+        cell.appendChild(im);
+        var cap = document.createElement("span");
+        cap.className = "tool-hist-cap";
+        cap.textContent = histCap(it);
+        cell.appendChild(cap);
+        cell.addEventListener("click", function () { openView(it.id); });
+        histGrid.appendChild(cell);
+      })(list[i]);
+    }
+  }
+
+  function loadHist() {
+    if (!canHist() || !histBox) return;
+    histBox.hidden = false;
+    var list = [];
+    try { list = JSON.parse(native("historyList") || "[]") || []; } catch (e) { list = []; }
+    renderHist(list);
+  }
+
+  function openView(id) {
+    var d = native("historyLoad", id);
+    if (!d) { toast("这张图已经不在本机了"); loadHist(); return; }
+    viewId = id;
+    if (viewImg) viewImg.src = d;
+    if (viewMeta) viewMeta.textContent = "";
+    if (viewBox) viewBox.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeView() {
+    if (viewBox) viewBox.hidden = true;
+    if (viewImg) viewImg.removeAttribute("src");
+    viewId = "";
+    document.body.style.overflow = "";
+  }
+
+  if (viewBox) {
+    document.getElementById("tol-view-x").addEventListener("click", closeView);
+    viewBox.addEventListener("click", function (e) {
+      if (e.target === viewBox) closeView();
+    });
+    document.getElementById("tol-view-del").addEventListener("click", function () {
+      if (!viewId) return;
+      native("historyDelete", viewId);
+      closeView();
+      loadHist();
+    });
+    document.getElementById("tol-view-save").addEventListener("click", function () {
+      if (!viewId || !viewImg) return;
+      /* 两个实参，不能走 native() 那个只带一个参数的包装 */
+      try {
+        window.WowNative.saveDataUrl(viewImg.src, "wow-history-" + viewId + ".png");
+      } catch (e) {}
+    });
+  }
+
+  if (histClear) {
+    histClear.addEventListener("click", function () {
+      native("historyClear");
+      loadHist();
+    });
+  }
+
+  /* tools.js 算完会调这里；转 webp 存，比 PNG 小一个量级 */
+  window.__wowHistoryAdd = function (canvasEl, meta) {
+    if (!canHist() || !canvasEl) return;
+    var url = "";
+    try { url = canvasEl.toDataURL("image/webp", 0.92); } catch (e) { url = ""; }
+    if (!url || url.indexOf("data:image/webp") !== 0) {
+      try { url = canvasEl.toDataURL("image/png"); } catch (e2) { return; }
+    }
+    /* 超大图转出来的字符串太长，桥接会卡；降一档质量再试 */
+    if (url.length > 12 * 1024 * 1024) {
+      try { url = canvasEl.toDataURL("image/webp", 0.8); } catch (e3) { return; }
+    }
+    try {
+      window.WowNative.historySave(url, JSON.stringify(meta || {}));
+    } catch (e4) {}
+    loadHist();
+  };
+
+  loadHist();
 
   apply();
   refreshCache();
@@ -1672,6 +1877,9 @@ function page() {
     '<div class="tool-root" id="tool-upscale">\n' + GEAR
   );
   must(markup !== body, "工具容器标记变了，设置齿轮插不进去");
+  /* 历史记录放在工具容器里、最后一张卡之后：跟内容同宽、一起滚动 */
+  must(/(<\/div>)\s*$/.test(markup), "工具容器结尾不是单个 </div>");
+  const withHist = markup.replace(/(<\/div>)\s*$/, HISTORY_HTML + "\n$1\n");
   const i18nScript = buildI18nScript();
 
   return `<!DOCTYPE html>
@@ -1693,7 +1901,7 @@ function page() {
   --tertiary: #f2f3f5;
   --primary: #4f8cff;
   /* 主题色：默认沿用原来的蓝，开了动态色彩后由原生换成本机取到的颜色 */
-  --accent: #0a84ff;
+  --accent: #4f8cff;
   --accent-soft: rgba(10, 132, 255, 0.14);
   color-scheme: light dark;
 }
@@ -1739,8 +1947,8 @@ body {
   justify-content: flex-start;
   align-items: center;
   min-height: 100vh;
-  padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px
-           calc(env(safe-area-inset-bottom, 0px) + 18px);
+  padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 10px) 16px
+           calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 18px);
 }
 /* 卡片底板在应用里不需要：站点那块实底是为了压住壁纸，应用底色是纯色。
    去掉背景、边框和圆角。顶部留白加大，把标题压到画面偏下，跟右上角
@@ -1763,9 +1971,10 @@ ${SETTINGS_CSS}
 </head>
 <body>
 <div id="app">
-${markup}
+${withHist}
 </div>
 ${SETTINGS_HTML(bundle.about)}
+${HISTORY_VIEW}
 <script src="/tools.js" defer></script>
 <script>${SETTINGS_JS}</script>
 </body>

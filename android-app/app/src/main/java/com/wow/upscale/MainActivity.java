@@ -15,6 +15,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -219,6 +221,7 @@ public class MainActivity extends Activity {
       @Override
       public void onPageFinished(WebView view, String url) {
         hookDownload(view);
+        resendSafeArea();
       }
 
       @Override
@@ -300,8 +303,10 @@ public class MainActivity extends Activity {
     return name;
   }
 
+  /* 与页面 --page 保持同一个值：栏透明后，状态栏那一条显示的就是页面底色，
+     两处一旦不一致，顶上就会浮出一条颜色不同的带子（看着「能看出状态栏」）。 */
   private static int barColorFor(boolean night) {
-    return night ? 0xFF14141B : 0xFFF3F4F6;
+    return night ? 0xFF0F1116 : 0xFFF3F4F6;
   }
 
   /* targetSdk 35 之后 Android 15 强制沉浸式，setStatusBarColor 直接失效：
@@ -335,7 +340,11 @@ public class MainActivity extends Activity {
     if (root != null) root.requestApplyInsets();
   }
 
-  /* 把系统栏高度变成根布局的 padding，网页就不会被状态栏压住 */
+  /* 安全区：不再给根布局留 padding，而是把系统栏高度以 CSS 变量推给页面
+     （--sat / --sab）。页面自己用这段留白把内容让开，状态栏那一条显示的就是
+     页面底色，跟内容连成一片 —— 这才真的看不出状态栏。
+     以前给根布局加 padding 时，栏区只能填一个固定色，页面顶部稍有渐变或换色，
+     顶上就浮出一条明显不同的带子。 */
   private void installInsets() {
     if (root == null) return;
     root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -352,14 +361,37 @@ public class MainActivity extends Activity {
           l = ins.getSystemWindowInsetLeft();
           r = ins.getSystemWindowInsetRight();
         }
-        if (v.getPaddingTop() != t || v.getPaddingBottom() != b
-            || v.getPaddingLeft() != l || v.getPaddingRight() != r) {
-          v.setPadding(l, t, r, b);
-        }
+        pushSafeArea(t, b);
         return ins;
       }
     });
     root.requestApplyInsets();
+  }
+
+  private int safeTop = -1;
+  private int safeBottom = -1;
+
+  /* 系统栏高度按 CSS 像素写进页面；页面重载后变量会丢，所以 onPageFinished 还要再推一次 */
+  private void pushSafeArea(int topPx, int bottomPx) {
+    if (topPx == safeTop && bottomPx == safeBottom) return;
+    safeTop = topPx;
+    safeBottom = bottomPx;
+    float d = getResources().getDisplayMetrics().density;
+    if (d <= 0) d = 1f;
+    String js = "document.documentElement.style.setProperty('--sat','"
+        + (topPx / d) + "px');document.documentElement.style.setProperty('--sab','"
+        + (bottomPx / d) + "px');";
+    if (web != null) web.evaluateJavascript(js, null);
+  }
+
+  /* 页面刚加载完补推一次：去重逻辑会挡住「值没变」的重复调用，这里先清掉再推。
+     insets 还没到（都是 -1）就什么都不做，等系统回调来推，免得先把 0 写进页面。 */
+  private void resendSafeArea() {
+    if (safeTop < 0 && safeBottom < 0) return;
+    int t = Math.max(0, safeTop), b = Math.max(0, safeBottom);
+    safeTop = -1;
+    safeBottom = -1;
+    pushSafeArea(t, b);
   }
 
   /* assets 读取 */
@@ -761,6 +793,229 @@ public class MainActivity extends Activity {
       }
     }
 
+    /* ── 历史记录 ─────────────────────────────────────────
+       每张算完的图存进应用私有目录：全图一份 + 300px 缩略图一份，
+       索引写在 index.json。条数与总字节都封顶，超出按时间删最旧的，
+       免得算了几十张大图把手机塞满。缩略图随列表一起回传（data URL），
+       页面拿到就能铺网格，不用一张一张再问原生要。 */
+
+    private static final int HIST_MAX = 30;
+    private static final long HIST_MAX_BYTES = 200L * 1024 * 1024;
+
+    private File histDir() {
+      File d = new File(getFilesDir(), "history");
+      if (!d.isDirectory()) d.mkdirs();
+      return d;
+    }
+
+    private synchronized org.json.JSONArray histIndex() {
+      try {
+        File f = new File(histDir(), "index.json");
+        if (!f.exists()) return new org.json.JSONArray();
+        return new org.json.JSONArray(readText(f));
+      } catch (Throwable e) {
+        return new org.json.JSONArray();
+      }
+    }
+
+    private synchronized void histWrite(org.json.JSONArray a) {
+      FileOutputStream fo = null;
+      try {
+        fo = new FileOutputStream(new File(histDir(), "index.json"));
+        fo.write(a.toString().getBytes("UTF-8"));
+      } catch (Throwable ignore) {
+      } finally {
+        if (fo != null) try { fo.close(); } catch (IOException ignore) {}
+      }
+    }
+
+    private void histDropFiles(String id) {
+      File dir = histDir();
+      File[] fs = dir.listFiles();
+      if (fs == null) return;
+      for (File f : fs) {
+        if (f.getName().startsWith(id)) f.delete();
+      }
+    }
+
+    /* 按条数与总字节裁剪，从末尾（最旧）开始删 */
+    private void histTrim(org.json.JSONArray a) {
+      long total = 0;
+      for (int i = 0; i < a.length(); i++) total += a.optJSONObject(i) == null ? 0 : a.optJSONObject(i).optLong("bytes", 0);
+      int i = a.length() - 1;
+      while (i >= 0 && (a.length() > HIST_MAX || total > HIST_MAX_BYTES)) {
+        org.json.JSONObject o = a.optJSONObject(i);
+        if (o != null) {
+          total -= o.optLong("bytes", 0);
+          histDropFiles(o.optString("id", ""));
+        }
+        a.remove(i);
+        i--;
+      }
+    }
+
+    private void makeThumb(byte[] src, File out) {
+      Bitmap bm = null, small = null;
+      FileOutputStream fo = null;
+      try {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(src, 0, src.length, o);
+        int w = o.outWidth, h = o.outHeight;
+        if (w <= 0 || h <= 0) return;
+        int sample = 1;
+        while (w / (sample * 2) >= 300 && h / (sample * 2) >= 300) sample *= 2;
+        o.inJustDecodeBounds = false;
+        o.inSampleSize = sample;
+        bm = BitmapFactory.decodeByteArray(src, 0, src.length, o);
+        if (bm == null) return;
+        int tw = 300, th = Math.max(1, Math.round(bm.getHeight() * 300f / bm.getWidth()));
+        if (bm.getWidth() <= 300) { tw = bm.getWidth(); th = bm.getHeight(); }
+        small = Bitmap.createScaledBitmap(bm, tw, th, true);
+        fo = new FileOutputStream(out);
+        small.compress(Bitmap.CompressFormat.WEBP, 72, fo);
+      } catch (Throwable ignore) {
+      } finally {
+        if (fo != null) try { fo.close(); } catch (IOException ignore) {}
+        if (small != null && small != bm) small.recycle();
+        if (bm != null) bm.recycle();
+      }
+    }
+
+    @JavascriptInterface
+    public String historySave(String dataUrl, String metaJson) {
+      try {
+        int comma = dataUrl == null ? -1 : dataUrl.indexOf(',');
+        if (comma < 0) return "";
+        String head = dataUrl.substring(0, comma);
+        boolean webp = head.indexOf("image/webp") >= 0;
+        String mime = webp ? "image/webp" : "image/png";
+        String ext = webp ? "webp" : "png";
+        byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+        if (bytes.length < 64) return "";
+
+        String id = "h" + System.currentTimeMillis();
+        File dir = histDir();
+        FileOutputStream fo = new FileOutputStream(new File(dir, id + "." + ext));
+        fo.write(bytes);
+        fo.close();
+        makeThumb(bytes, new File(dir, id + "-t.webp"));
+
+        JSONObject m = new JSONObject(metaJson == null || metaJson.isEmpty() ? "{}" : metaJson);
+        JSONObject item = new JSONObject();
+        item.put("id", id);
+        item.put("ts", System.currentTimeMillis());
+        item.put("model", m.optString("model", ""));
+        item.put("scale", m.optInt("scale", 2));
+        item.put("w", m.optInt("w", 0));
+        item.put("h", m.optInt("h", 0));
+        item.put("ow", m.optInt("ow", 0));
+        item.put("oh", m.optInt("oh", 0));
+        item.put("name", m.optString("name", "upscaled"));
+        item.put("bytes", bytes.length);
+        item.put("mime", mime);
+        item.put("ext", ext);
+
+        org.json.JSONArray a = histIndex();
+        org.json.JSONArray b = new org.json.JSONArray();
+        b.put(item);
+        for (int i = 0; i < a.length(); i++) b.put(a.get(i));
+        histTrim(b);
+        histWrite(b);
+        return id;
+      } catch (Throwable e) {
+        return "";
+      }
+    }
+
+    /* 列表：元数据 + 缩略图 data URL，按时间新到旧 */
+    @JavascriptInterface
+    public String historyList() {
+      org.json.JSONArray out = new org.json.JSONArray();
+      org.json.JSONArray a = histIndex();
+      File dir = histDir();
+      for (int i = 0; i < a.length(); i++) {
+        JSONObject o = a.optJSONObject(i);
+        if (o == null) continue;
+        try {
+          JSONObject c = new JSONObject(o.toString());
+          File t = new File(dir, o.optString("id") + "-t.webp");
+          if (t.exists()) {
+            byte[] tb = new byte[(int) t.length()];
+            FileInputStream fi = new FileInputStream(t);
+            int n = fi.read(tb);
+            fi.close();
+            if (n > 0) {
+              c.put("thumb", "data:image/webp;base64,"
+                  + Base64.encodeToString(tb, Base64.NO_WRAP));
+            }
+          }
+          out.put(c);
+        } catch (Throwable ignore) {
+        }
+      }
+      return out.toString();
+    }
+
+    /* 全图：点开大图时才取，避免列表一次搬几十兆 */
+    @JavascriptInterface
+    public String historyLoad(String id) {
+      try {
+        org.json.JSONArray a = histIndex();
+        for (int i = 0; i < a.length(); i++) {
+          JSONObject o = a.optJSONObject(i);
+          if (o == null || !id.equals(o.optString("id"))) continue;
+          File f = new File(histDir(), id + "." + o.optString("ext", "png"));
+          if (!f.exists()) return "";
+          byte[] b = new byte[(int) f.length()];
+          FileInputStream fi = new FileInputStream(f);
+          int n = fi.read(b);
+          fi.close();
+          if (n <= 0) return "";
+          return "data:" + o.optString("mime", "image/png") + ";base64,"
+              + Base64.encodeToString(b, Base64.NO_WRAP);
+        }
+      } catch (Throwable ignore) {
+      }
+      return "";
+    }
+
+    @JavascriptInterface
+    public boolean historyDelete(String id) {
+      try {
+        org.json.JSONArray a = histIndex();
+        org.json.JSONArray b = new org.json.JSONArray();
+        for (int i = 0; i < a.length(); i++) {
+          JSONObject o = a.optJSONObject(i);
+          if (o == null || id.equals(o.optString("id"))) continue;
+          b.put(o);
+        }
+        histWrite(b);
+        histDropFiles(id);
+        return true;
+      } catch (Throwable e) {
+        return false;
+      }
+    }
+
+    @JavascriptInterface
+    public int historyClear() {
+      try {
+        org.json.JSONArray a = histIndex();
+        int n = a.length();
+        for (int i = 0; i < n; i++) {
+          JSONObject o = a.optJSONObject(i);
+          if (o != null) histDropFiles(o.optString("id", ""));
+        }
+        histWrite(new org.json.JSONArray());
+        File[] fs = histDir().listFiles();
+        if (fs != null) for (File f : fs) if (!"index.json".equals(f.getName())) f.delete();
+        return n;
+      } catch (Throwable e) {
+        return 0;
+      }
+    }
+
     @JavascriptInterface
     public void saveDataUrl(final String dataUrl, final String name) {
       new Thread(new Runnable() {
@@ -996,8 +1251,8 @@ public class MainActivity extends Activity {
       return on ? "on" : "off";
     }
 
-    /* 主题色：动态色彩用平台给的强调色（Android 12 起），关掉回默认蓝。
-       12 以下没有这套调色板，直接告诉页面不支持，页面把开关置灰。 */
+    /* 主题色：动态色彩走系统从壁纸生成的那整套色板（Android 12 起），
+       关掉回默认蓝。12 以下没有这套调色板，直接告诉页面不支持，页面把开关置灰。 */
     @JavascriptInterface
     public String getThemeColor() {
       JSONObject o = new JSONObject();
@@ -1007,6 +1262,11 @@ public class MainActivity extends Activity {
         o.put("supported", supported);
         o.put("dynamic", on);
         o.put("accent", on ? systemAccent() : DEFAULT_ACCENT);
+        /* 深浅两套一起给：页面切外观时直接从缓存里换，不用再问一次原生 */
+        if (on) {
+          o.put("light", palette(false));
+          o.put("dark", palette(true));
+        }
       } catch (Exception ignore) {
       }
       return o.toString();
@@ -1017,6 +1277,46 @@ public class MainActivity extends Activity {
       if (Build.VERSION.SDK_INT < 31) return "unsupported";
       prefs().edit().putBoolean(K_TONE, on).apply();
       return on ? systemAccent() : DEFAULT_ACCENT;
+    }
+
+    /* 整套 Material 配色
+       照 YunX 的 dynamicLightColorScheme / dynamicDarkColorScheme：读系统按壁纸
+       生成的色板（system_accent1/2/3、system_neutral1/2），按 Material 3 的角色
+       取档位 —— primary 浅色 tone40 / 深色 tone80，容器类 90/30，描边 50/60。
+       不是只挑一个强调色，所以换壁纸后按钮、选中态、卡片底、分隔线会一起变。
+       资源名走 getIdentifier 查，不把 API 31 的常量写进编译期引用。 */
+    private JSONObject palette(boolean dark) throws Exception {
+      JSONObject p = new JSONObject();
+      p.put("primary", sysHex(dark ? "system_accent1_800" : "system_accent1_400", DEFAULT_ACCENT));
+      p.put("onPrimary", sysHex(dark ? "system_accent1_200" : "system_accent1_1000", dark ? "#201A00" : "#FFFFFF"));
+      p.put("primaryContainer", sysHex(dark ? "system_accent1_300" : "system_accent1_900", "#DCE3FF"));
+      p.put("onPrimaryContainer", sysHex(dark ? "system_accent1_900" : "system_accent1_100", "#00174B"));
+      p.put("secondary", sysHex(dark ? "system_accent2_800" : "system_accent2_400", "#5A5D72"));
+      p.put("onSecondary", sysHex(dark ? "system_accent2_200" : "system_accent2_1000", "#FFFFFF"));
+      p.put("tertiary", sysHex(dark ? "system_accent3_800" : "system_accent3_400", "#75546E"));
+      p.put("background", sysHex(dark ? "system_neutral1_100" : "system_neutral1_1000", dark ? "#111318" : "#FDFBFF"));
+      p.put("onBackground", sysHex(dark ? "system_neutral1_900" : "system_neutral1_100", dark ? "#E2E2E9" : "#1A1C1F"));
+      p.put("surfaceVariant", sysHex(dark ? "system_neutral2_300" : "system_neutral2_900", dark ? "#44474F" : "#E2E2EC"));
+      p.put("onSurfaceVariant", sysHex(dark ? "system_neutral2_800" : "system_neutral2_300", dark ? "#C4C6D0" : "#45464F"));
+      p.put("outline", sysHex(dark ? "system_neutral2_600" : "system_neutral2_500", dark ? "#8E9099" : "#75777F"));
+      p.put("outlineVariant", sysHex(dark ? "system_neutral2_300" : "system_neutral2_800", dark ? "#44474F" : "#C5C6D0"));
+      p.put("error", dark ? "#F2B8B5" : "#B3261E");
+      return p;
+    }
+
+    private int sys(String name) {
+      try {
+        int id = getResources().getIdentifier(name, "color", "android");
+        if (id == 0) return 0;
+        return getResources().getColor(id, getTheme());
+      } catch (Throwable e) {
+        return 0;
+      }
+    }
+
+    private String sysHex(String name, String fallback) {
+      int c = sys(name);
+      return c == 0 ? fallback : String.format("#%06X", 0xFFFFFF & c);
     }
 
     /* pct < 0 表示收掉通知；0 表示开始（不确定进度），1..99 是百分比 */

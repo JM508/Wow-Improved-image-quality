@@ -27,3 +27,6 @@ package-lock.json
 .DS_Store
 Thumbs.db
 *.log
+
+# 生成的应用包（由 appbundle.js 产出，不入库）
+_appbundle/
