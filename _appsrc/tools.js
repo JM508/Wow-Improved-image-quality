@@ -33,7 +33,7 @@
   var BASE = new URL("/tools/upscale/", window.location.href).href;
   /* 入口不设长边上限：模型是分块推理的，峰值内存只跟单块尺寸有关，跟整图多大无关，
      所以原图多大就按多大算。代价是块数变多、耗时线性上涨，故只按块数如实报耗时。 */
-  var FACTOR = { RealESRGAN: 4, RealCUGAN: 2 };       // animevideov3 这个 ONNX 是 x4（256→1024），CUGAN 是 up2x
+  var FACTOR = { RealESRGAN: 2, RealCUGAN: 2 };       // 两个 ONNX 都是原生 x2（animevideov3 256→512），不再叠两遍做 4×
   var TILE = { RealESRGAN: 256, RealCUGAN: 384 };     // 模型分块边长，用于估时（CUGAN 整图一块，避免接缝）
   var MAX_FILE_MB = 20;
   var SPEED_KEY = "wow-tool-speed-v1";         // { "6B": 每块毫秒, "RealCUGAN": 每块毫秒 }

@@ -3,7 +3,7 @@
 const I18N = {
   "zh-CN": {
     app_title: "画质提升",
-    hero_s: "2× / 4× 超分",
+    hero_s: "2× 超分",
     model_cugan: "B站动漫专用，画质好",
     model_esrgan: "通用超分，速度快",
     drop_title: "从相册选择一张图片",
@@ -162,7 +162,7 @@ const I18N = {
 
   "zh-TW": {
     app_title: "畫質提升",
-    hero_s: "2× / 4× 超解析",
+    hero_s: "2× 超解析",
     model_cugan: "B站動漫專用，畫質好",
     model_esrgan: "通用超解析，速度快",
     drop_title: "從相簿選擇一張圖片",
@@ -320,7 +320,7 @@ const I18N = {
 
   en: {
     app_title: "Image Upscaler",
-    hero_s: "2× / 4× upscale",
+    hero_s: "2× upscale",
     model_cugan: "Anime & illustrations, best quality",
     model_esrgan: "General use, faster",
     drop_title: "Choose a photo from your album",
@@ -478,7 +478,7 @@ const I18N = {
 
   ja: {
     app_title: "画質アップ",
-    hero_s: "2倍 / 4倍 拡大",
+    hero_s: "2倍 拡大",
     model_cugan: "アニメ・イラスト向け、高画質",
     model_esrgan: "汎用、高速",
     drop_title: "アルバムから画像を選択",
