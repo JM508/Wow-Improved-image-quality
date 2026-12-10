@@ -1281,42 +1281,66 @@ public class MainActivity extends Activity {
 
     /* 整套 Material 配色
        照 YunX 的 dynamicLightColorScheme / dynamicDarkColorScheme：读系统按壁纸
-       生成的色板（system_accent1/2/3、system_neutral1/2），按 Material 3 的角色
-       取档位 —— primary 浅色 tone40 / 深色 tone80，容器类 90/30，描边 50/60。
-       不是只挑一个强调色，所以换壁纸后按钮、选中态、卡片底、分隔线会一起变。
-       资源名走 getIdentifier 查，不把 API 31 的常量写进编译期引用。 */
+       生成的色板（system_accent1/2/3、system_neutral1/2），按 Material 3 的
+       tone 档位取色 —— primary 浅色 tone40 / 深色 tone80，容器 90/30，描边 50/60。
+
+       档位后缀各机型不统一：AOSP 里 system_accent1_100 是 tone10（深）、
+       _1000 是 tone100（白），部分 ROM 正好反过来（实测 ColorOS 上 _100 是浅、
+       _1000 是黑）。所以不按名字拼档位，而是把该色族读得到的档全取出来，
+       按实际亮度挑最接近目标 tone 的那一档。换机型、换壁纸都只跟颜色本身有关。 */
     private JSONObject palette(boolean dark) throws Exception {
       JSONObject p = new JSONObject();
-      p.put("primary", sysHex(dark ? "system_accent1_800" : "system_accent1_400", DEFAULT_ACCENT));
-      p.put("onPrimary", sysHex(dark ? "system_accent1_200" : "system_accent1_1000", dark ? "#201A00" : "#FFFFFF"));
-      p.put("primaryContainer", sysHex(dark ? "system_accent1_300" : "system_accent1_900", "#DCE3FF"));
-      p.put("onPrimaryContainer", sysHex(dark ? "system_accent1_900" : "system_accent1_100", "#00174B"));
-      p.put("secondary", sysHex(dark ? "system_accent2_800" : "system_accent2_400", "#5A5D72"));
-      p.put("onSecondary", sysHex(dark ? "system_accent2_200" : "system_accent2_1000", "#FFFFFF"));
-      p.put("tertiary", sysHex(dark ? "system_accent3_800" : "system_accent3_400", "#75546E"));
-      p.put("background", sysHex(dark ? "system_neutral1_100" : "system_neutral1_1000", dark ? "#111318" : "#FDFBFF"));
-      p.put("onBackground", sysHex(dark ? "system_neutral1_900" : "system_neutral1_100", dark ? "#E2E2E9" : "#1A1C1F"));
-      p.put("surfaceVariant", sysHex(dark ? "system_neutral2_300" : "system_neutral2_900", dark ? "#44474F" : "#E2E2EC"));
-      p.put("onSurfaceVariant", sysHex(dark ? "system_neutral2_800" : "system_neutral2_300", dark ? "#C4C6D0" : "#45464F"));
-      p.put("outline", sysHex(dark ? "system_neutral2_600" : "system_neutral2_500", dark ? "#8E9099" : "#75777F"));
-      p.put("outlineVariant", sysHex(dark ? "system_neutral2_300" : "system_neutral2_800", dark ? "#44474F" : "#C5C6D0"));
+      p.put("primary", tone("system_accent1", dark ? 80 : 40, DEFAULT_ACCENT));
+      p.put("onPrimary", tone("system_accent1", dark ? 20 : 100, dark ? "#201A00" : "#FFFFFF"));
+      p.put("primaryContainer", tone("system_accent1", dark ? 30 : 90, "#DCE3FF"));
+      p.put("onPrimaryContainer", tone("system_accent1", dark ? 90 : 10, "#00174B"));
+      p.put("secondary", tone("system_accent2", dark ? 80 : 40, "#5A5D72"));
+      p.put("onSecondary", tone("system_accent2", dark ? 20 : 100, "#FFFFFF"));
+      p.put("tertiary", tone("system_accent3", dark ? 80 : 40, "#75546E"));
+      p.put("background", tone("system_neutral1", dark ? 6 : 98, dark ? "#111318" : "#FDFBFF"));
+      p.put("onBackground", tone("system_neutral1", dark ? 90 : 10, dark ? "#E2E2E9" : "#1A1C1F"));
+      p.put("surfaceVariant", tone("system_neutral2", dark ? 30 : 90, dark ? "#44474F" : "#E2E2EC"));
+      p.put("onSurfaceVariant", tone("system_neutral2", dark ? 80 : 30, dark ? "#C4C6D0" : "#45464F"));
+      p.put("outline", tone("system_neutral2", dark ? 60 : 50, dark ? "#8E9099" : "#75777F"));
+      p.put("outlineVariant", tone("system_neutral2", dark ? 30 : 80, dark ? "#44474F" : "#C5C6D0"));
       p.put("error", dark ? "#F2B8B5" : "#B3261E");
       return p;
     }
 
+    /* 系统色板的档位后缀，机型之间存在的档位不完全一样，读不到的跳过 */
+    private static final int[] TONES = {0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000};
+
+    /* 在某个色族里挑亮度最接近 targetTone 的一档 */
+    private String tone(String family, int targetTone, String fallback) {
+      int best = -1;
+      double bestDiff = Double.MAX_VALUE;
+      for (int t : TONES) {
+        int c = sys(family + "_" + t);
+        if (c == -1) continue;
+        double d = Math.abs(lum(c) * 100 - targetTone);
+        if (d < bestDiff) {
+          bestDiff = d;
+          best = c;
+        }
+      }
+      return best == -1 ? fallback : String.format("#%06X", 0xFFFFFF & best);
+    }
+
+    /* 感知亮度 0..1，只用来看这一档偏深还是偏浅 */
+    private static double lum(int c) {
+      int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+    }
+
+    /* 读一档系统色，没有这一档返回 -1（黑色是 0xFF000000，不能用 0 判空） */
     private int sys(String name) {
       try {
         int id = getResources().getIdentifier(name, "color", "android");
-        if (id == 0) return 0;
+        if (id == 0) return -1;
         return getResources().getColor(id, getTheme());
       } catch (Throwable e) {
-        return 0;
+        return -1;
       }
-    }
-
-    private String sysHex(String name, String fallback) {
-      int c = sys(name);
-      return c == 0 ? fallback : String.format("#%06X", 0xFFFFFF & c);
     }
 
     /* pct < 0 表示收掉通知；0 表示开始（不确定进度），1..99 是百分比 */

@@ -404,7 +404,7 @@ const SETTINGS_CSS = `
 .tool-hist-empty[hidden] { display: none; }
 
 /* 查看大图：整层盖住，顶部与底部让开系统栏 */
-.tool-view { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgba(8, 10, 14, 0.94); }
+.tool-view { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgba(8, 10, 14, 0.975); }
 .tool-view[hidden] { display: none; }
 .tool-view-top { display: flex; justify-content: flex-end; padding: calc(var(--sat, env(safe-area-inset-top, 0px)) + 8px) 12px 8px; }
 .tool-view-img { flex: 1 1 auto; width: 100%; min-height: 0; object-fit: contain; }
@@ -412,8 +412,13 @@ const SETTINGS_CSS = `
   display: flex; align-items: center; gap: 10px;
   padding: 10px 14px calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 14px);
 }
-.tool-view-meta { flex: 1 1 auto; font-size: 12px; color: rgba(255, 255, 255, 0.72); font-variant-numeric: tabular-nums; }
+.tool-view-meta {
+  flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1.5; color: rgba(255, 255, 255, 0.72);
+  font-variant-numeric: tabular-nums;
+}
+.tool-view-meta > span { display: block; }
 .tool-view-btn {
+  flex: 0 0 auto; white-space: nowrap;
   min-height: 38px; padding: 0 18px; font: inherit; font-size: 14px; font-weight: 600;
   color: #fff; background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 999px;
@@ -1744,6 +1749,24 @@ const SETTINGS_JS = `
     return (a && b) ? (a + "→" + b) : (it.scale ? (it.scale + "×") : "");
   }
 
+  /* 查看层的说明：第一行尺寸，第二行模型与时间。
+     返回数组而不是带换行的字符串——这段代码嵌在模板字符串里，
+     字符串里的换行转义会被提前解析掉，拼进页面就成了裸换行（语法错误）。 */
+  function histMeta(it) {
+    if (!it) return [];
+    var out = [];
+    if (it.ow && it.w) out.push(it.ow + "×" + it.oh + " → " + it.w + "×" + it.h);
+    var tail = [];
+    if (it.model) tail.push(it.model);
+    if (it.ts) {
+      var d = new Date(it.ts);
+      var p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+      tail.push((d.getMonth() + 1) + "月" + d.getDate() + "日 " + p2(d.getHours()) + ":" + p2(d.getMinutes()));
+    }
+    if (tail.length) out.push(tail.join("  "));
+    return out;
+  }
+
   function renderHist(list) {
     if (!histGrid) return;
     histGrid.innerHTML = "";
@@ -1764,7 +1787,7 @@ const SETTINGS_JS = `
         cap.className = "tool-hist-cap";
         cap.textContent = histCap(it);
         cell.appendChild(cap);
-        cell.addEventListener("click", function () { openView(it.id); });
+        cell.addEventListener("click", function () { openView(it.id, it); });
         histGrid.appendChild(cell);
       })(list[i]);
     }
@@ -1778,12 +1801,20 @@ const SETTINGS_JS = `
     renderHist(list);
   }
 
-  function openView(id) {
+  function openView(id, it) {
     var d = native("historyLoad", id);
     if (!d) { toast("这张图已经不在本机了"); loadHist(); return; }
     viewId = id;
     if (viewImg) viewImg.src = d;
-    if (viewMeta) viewMeta.textContent = "";
+    if (viewMeta) {
+      viewMeta.textContent = "";
+      var lines = histMeta(it);
+      for (var k = 0; k < lines.length; k++) {
+        var sp = document.createElement("span");
+        sp.textContent = lines[k];
+        viewMeta.appendChild(sp);
+      }
+    }
     if (viewBox) viewBox.hidden = false;
     document.body.style.overflow = "hidden";
   }
