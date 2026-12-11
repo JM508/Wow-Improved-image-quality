@@ -126,7 +126,9 @@ public class MainActivity extends Activity {
   private static final String K_TONE = "dynamic_color";
   private static final String K_AUTO = "auto_check_update";
   private static final String CH_PROGRESS = "upscale_progress";
+  private static final String CH_DONE = "upscale_done";
   private static final int NID_PROGRESS = 7101;
+  private static final int NID_DONE = 7102;
 
   /* 默认落在「下载」下这个专属文件夹：设置里显示的就是这一层，
      跟文件管理里看到的目录对得上，图片也不会摊在下载根目录。 */
@@ -1262,13 +1264,22 @@ public class MainActivity extends Activity {
       if (Build.VERSION.SDK_INT < 26) return;
       NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
       if (nm == null) return;
-      if (nm.getNotificationChannel(CH_PROGRESS) != null) return;
-      NotificationChannel ch = new NotificationChannel(CH_PROGRESS, "增强进度",
-          NotificationManager.IMPORTANCE_LOW);
-      ch.setShowBadge(false);
-      ch.enableVibration(false);
-      ch.setSound(null, null);
-      nm.createNotificationChannel(ch);
+      /* 两条通知分渠道：进度这条必须安静（每秒刷一次，响了没法用），
+         完成那条要能亮屏弹出来，所以走 DEFAULT */
+      if (nm.getNotificationChannel(CH_PROGRESS) == null) {
+        NotificationChannel ch = new NotificationChannel(CH_PROGRESS, "增强进度",
+            NotificationManager.IMPORTANCE_LOW);
+        ch.setShowBadge(false);
+        ch.enableVibration(false);
+        ch.setSound(null, null);
+        nm.createNotificationChannel(ch);
+      }
+      if (nm.getNotificationChannel(CH_DONE) == null) {
+        NotificationChannel ch = new NotificationChannel(CH_DONE, "增强完成",
+            NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setShowBadge(true);
+        nm.createNotificationChannel(ch);
+      }
     }
 
     @JavascriptInterface
@@ -1443,6 +1454,41 @@ public class MainActivity extends Activity {
               b.setContentText("已完成 " + pct + "%").setProgress(100, pct, false);
             }
             nm.notify(NID_PROGRESS, b.build());
+          } catch (Throwable ignore) {
+          }
+        }
+      });
+    }
+
+    /* 出图之后单独弹一条完成通知：进度那条停在 100% 只是收尾，
+       真正「好了」要让用户在别的界面也收到。换新 id 才能重新提示一次。 */
+    @JavascriptInterface
+    public void notifyDone() {
+      if (!prefs().getBoolean(K_NOTIF, false)) return;
+      if (!canNotify()) return;
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          try {
+            ensureChannel();
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            nm.cancel(NID_PROGRESS);
+            Intent open = new Intent(MainActivity.this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(MainActivity.this, CH_DONE)
+                : new Notification.Builder(MainActivity.this);
+            b.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("画质提升完成")
+                .setContentText("点击查看结果")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setWhen(System.currentTimeMillis());
+            nm.notify(NID_DONE, b.build());
           } catch (Throwable ignore) {
           }
         }

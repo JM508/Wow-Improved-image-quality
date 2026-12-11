@@ -240,6 +240,15 @@
     if (bytes >= 1048576) return (Math.round(bytes / 104857.6) / 10) + " MB";
     return Math.round(bytes / 1024) + " KB";
   }
+  /* 出图收尾：页面上写「完成」，应用里再弹一条系统通知。
+     进度那条走到 100% 只是把进度条填满，人切到别的应用就看不见了，
+     所以完成要单独提示一次。站点版没有这个桥，直接跳过。 */
+  function finishDone() {
+    say("完成，可以保存了");
+    if (window.WowNative && typeof window.WowNative.notifyDone === "function") {
+      try { window.WowNative.notifyDone(); } catch (e) {}
+    }
+  }
 
   /* ── 运行环境预热（2026-11-21）────────────────────────────
      两个老问题：模型下载慢、进度条一格一格地跳（25% 一跳）。
@@ -862,7 +871,7 @@
           state.outUrl = URL.createObjectURL(blob);
           dlLink.setAttribute("href", state.outUrl);
           dlLink.setAttribute("aria-disabled", "false");
-          say("完成，可以保存了");
+          finishDone();
           /* 应用版在这里留一份历史（页面注入了 __wowHistoryAdd）；
              站点版没有这个钩子，什么也不做。延后一拍，别挡住「完成」的提示。 */
           if (window.__wowHistoryAdd) {
@@ -883,11 +892,11 @@
         try {
           dlLink.setAttribute("href", canvas.toDataURL("image/png"));
           dlLink.setAttribute("aria-disabled", "false");
-          say("完成，可以保存了");
+          finishDone();
         } catch (e) { say("打包失败，换一张图再试"); }
       }
     } else {
-      say("完成，可以保存了");
+      finishDone();
     }
     try {
       canvas.scrollIntoView({ block: "nearest", behavior: "smooth" });
