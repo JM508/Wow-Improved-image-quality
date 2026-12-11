@@ -765,11 +765,34 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   margin: 0; font-size: 14px; line-height: 1.55;
   color: var(--secondary, #8e8e93); text-align: center;
 }
-.st-dlg-n {
-  margin: 8px 0 18px; font-size: 12.5px; line-height: 1.6;
-  color: var(--secondary, #8e8e93); text-align: center;
+/* 更新日志：独立卡片，跟正文分开。长日志给个上限，弹窗不能顶到屏幕顶端 */
+.st-dlg-log {
+  margin: 14px 0 0; padding: 12px 14px; text-align: left;
+  background: var(--entry, #f5f5f7);
+  border: 1px solid var(--border, #e5e5e7);
+  border-radius: 14px;
+  max-height: 42vh; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
-.st-dlg-n:empty { display: none; }
+.st-dlg-log-t {
+  margin: 0 0 6px; font-size: 12px; font-weight: 600;
+  color: var(--secondary, #8e8e93);
+}
+.st-dlg-log-b { font-size: 13.5px; line-height: 1.7; color: var(--text, #1f1f1f); }
+.st-dlg-log-b .lg-h { margin: 10px 0 2px; font-weight: 600; font-size: 13px; }
+.st-dlg-log-b .lg-h:first-child { margin-top: 0; }
+.st-dlg-log-b .lg-li { display: flex; gap: 8px; margin: 3px 0; }
+.st-dlg-log-b .lg-li > i {
+  flex: none; width: 4px; height: 4px; margin-top: 9px; border-radius: 50%;
+  background: var(--secondary, #8e8e93);
+}
+.st-dlg-log-b .lg-li > span { flex: 1 1 auto; min-width: 0; }
+.st-dlg-log-b .lg-p { margin: 4px 0; }
+.st-dlg-size {
+  margin: 8px 0 0; font-size: 12px; text-align: center;
+  color: var(--secondary, #8e8e93);
+}
+.st-dlg-size:empty { display: none; }
 /* 确认弹窗没有备注那一行，正文自己把下边距撑开 */
 #st-cf .st-dlg-p { margin-bottom: 18px; }
 .st-dlg-prog { margin: 4px 0 16px; }
@@ -1515,7 +1538,11 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   <div class="st-dlg" role="dialog" aria-modal="true" aria-labelledby="st-dlg-title">
     <h3 class="st-dlg-h" id="st-dlg-title">发现新版本</h3>
     <p class="st-dlg-p" id="st-dlg-p"></p>
-    <p class="st-dlg-n" id="st-dlg-n"></p>
+    <div class="st-dlg-log">
+      <p class="st-dlg-log-t">更新日志</p>
+      <div class="st-dlg-log-b" id="st-dlg-n"></div>
+    </div>
+    <p class="st-dlg-size" id="st-dlg-size"></p>
     <div class="st-dlg-prog" id="st-dlg-prog" hidden>
       <div class="st-dlg-track"><span class="st-dlg-fill" id="st-dlg-fill"></span></div>
       <p class="st-dlg-prog-t" id="st-dlg-prog-t"></p>
@@ -2349,6 +2376,54 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     try { window.localStorage.setItem(SKIP_KEY, v || ""); } catch (e) {}
   }
 
+  /* 更新日志按 GitHub Release 正文的 Markdown 渲染。
+     只认这几种写法：### 小标题、- 列表、空行分段、**粗体**；
+     代码块整段跳过（发版时会把 SHA 放在里面），其余标记当普通文字。 */
+  function appendInline(el, text) {
+    var parts = String(text).split(/\*\*/);
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
+      if (i % 2 === 1) {
+        var b = document.createElement("strong");
+        b.textContent = parts[i];
+        el.appendChild(b);
+      } else {
+        el.appendChild(document.createTextNode(parts[i]));
+      }
+    }
+  }
+  function renderLog(box, text) {
+    box.textContent = "";
+    var lines = String(text || "").split(/\r?\n/);
+    var inCode = false;
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (t.indexOf("```") === 0) { inCode = !inCode; continue; }
+      if (inCode || !t) continue;
+      if (/^#{1,4}\s+/.test(t)) {
+        var h = document.createElement("div");
+        h.className = "lg-h";
+        appendInline(h, t.replace(/^#{1,4}\s+/, ""));
+        box.appendChild(h);
+        continue;
+      }
+      if (/^[-*+]\s+/.test(t)) {
+        var li = document.createElement("div");
+        li.className = "lg-li";
+        var sp = document.createElement("span");
+        appendInline(sp, t.replace(/^[-*+]\s+/, ""));
+        li.appendChild(document.createElement("i"));
+        li.appendChild(sp);
+        box.appendChild(li);
+        continue;
+      }
+      var p = document.createElement("p");
+      p.className = "lg-p";
+      appendInline(p, t);
+      box.appendChild(p);
+    }
+  }
+
   /* 把 up 状态翻译成弹窗界面。进度每秒推多次，只在 phase 变时重置按钮文案。 */
   function renderDlg() {
     if (!dlg || dlg.hidden) return;
@@ -2364,7 +2439,16 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     var v = up.version || (up.rel && up.rel.versionName) || "";
     if (title) title.textContent = tr("dlg_found", { v: v });
     if (para) para.textContent = tr("dlg_current", { v: (up.rel && up.rel.currentName) || appVer });
-    if (notes) notes.textContent = (up.rel && up.rel.notes) || "";
+    /* 日志只在换版本时重建一次：进度每秒刷多次，重建 DOM 会闪、还会把滚动位置弹回去 */
+    if (notes && up.rel && up.rel !== up.logRel) {
+      up.logRel = up.rel;
+      renderLog(notes, up.rel.changelog || up.rel.notes || "");
+      var sizeEl = document.getElementById("st-dlg-size");
+      if (sizeEl) {
+        var sz = Number(up.rel.size) || 0;
+        sizeEl.textContent = sz > 0 ? "安装包 " + sizeText(sz) : "";
+      }
+    }
 
     var showProg = up.phase === "downloading" || up.phase === "verifying";
     if (prog) prog.hidden = !showProg;
@@ -2397,6 +2481,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     if (!dlgPushed) {
       try { history.pushState({ wowDialog: 1 }, ""); dlgPushed = true; } catch (e) {}
     }
+    up.logRel = null;
     dlg.hidden = false;
     renderDlg();
   }

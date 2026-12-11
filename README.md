@@ -81,7 +81,9 @@ cd desktop && node build.js --sync    # 先同步应用包，再用 electron-pac
 
 `versionCode` 每版必须加一。应用内更新比的就是这个数字，内容改了而数字没动，它认不出是新版。
 
-打开应用会静默拉一次清单（JSON，字段 `versionCode`、`versionName`、`size`、`sha256`、`url`、`notes`），有更高版本才弹窗。点「立刻安装」后下载、校验、交给系统安装器。设置—版本里的「启动时自动检查更新」默认开，关掉之后只有手动点「检查更新」才联网。
+打开应用会静默拉一次清单（JSON，字段 `versionCode`、`versionName`、`size`、`sha256`、`url`、`notes`、`changelog`），有更高版本才弹窗。点「立刻安装」后下载、校验、交给系统安装器。设置—版本里的「启动时自动检查更新」默认开，关掉之后只有手动点「检查更新」才联网。
+
+`changelog` 是更新日志，内容就是 GitHub Release 的正文（Markdown）。弹窗里按 `###` 小标题、`-` 列表分条渲染，代码块整段跳过，太长的在卡片里滚动。发版时先写正文，再原样贴进 `changelog`，两边就不会出现「发布页写的和弹窗里写的不是一回事」；旧版本清单没有这个字段时退回显示 `notes`。
 
 包放在 `cache/update/`，文件名带版本号。下载前先看这个目录里有没有同一个版本、sha 又对得上的包——有就直接装，不再重下十几 MB（安装器被取消过一次的情况很常见）。交给安装器之前用 `getPackageArchiveInfo()` 读包里的 `versionCode`，对不上就删掉，宁可报错也不装错版本。
 
