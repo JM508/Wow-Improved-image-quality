@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 只把「更新包」这一个目录暴露给安装器，别的都不给 -->
+<!-- 只暴露两个目录：更新包给安装器，诊断报告给系统分享面板 -->
 <paths>
   <cache-path name="update" path="update/" />
+  <cache-path name="shared_logs" path="shared_logs/" />
 </paths>

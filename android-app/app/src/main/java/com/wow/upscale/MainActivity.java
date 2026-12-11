@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
   private static final String K_NOTIF = "notify_progress";
   private static final String K_KEEP = "keep_awake";
   private static final String K_TONE = "dynamic_color";
+  private static final String K_AUTO = "auto_check_update";
   private static final String CH_PROGRESS = "upscale_progress";
   private static final int NID_PROGRESS = 7101;
 
@@ -167,14 +168,16 @@ public class MainActivity extends Activity {
   /* 页面的 <input type="file"> 要经这里回填：WebView 自己不会弹系统选择器，
      不实现 onShowFileChooser 的话点「选择图片」完全没反应。 */
   private ValueCallback<Uri[]> filePathCallback;
+  /* 页面控制台日志的记账，每次启动最多收 60 条 */
+  private int consoleLogs;
 
   @SuppressLint("SetJavaScriptEnabled")
   @Override
   protected void onCreate(@Nullable Bundle state) {
     super.onCreate(state);
 
-    /* 崩溃日志只落到本机 filesDir，导不导出看设置项 */
-    installCrashHandler();
+    /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir */
+    Diag.install(this);
 
     /* 仅当启动时显式带 --ez wowdebug true 才开调试，正常打开不留调试通道 */
     if (getIntent().getBooleanExtra("wowdebug", false)) {
@@ -226,9 +229,9 @@ public class MainActivity extends Activity {
 
       @Override
       public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        logCrash("WebView 渲染进程退出",
-            "didCrash=" + (detail == null ? "?" : detail.didCrash())
-                + " exitStatus=" + (detail == null ? "?" : detail.rendererPriorityAtExit()));
+        Diag.error("WebView", "渲染进程退出 didCrash="
+            + (detail == null ? "?" : detail.didCrash())
+            + " exitStatus=" + (detail == null ? "?" : detail.rendererPriorityAtExit()), null);
         return false;
       }
     });
@@ -251,6 +254,26 @@ public class MainActivity extends Activity {
           Toast.makeText(MainActivity.this, "打不开相册：" + e.getMessage(), Toast.LENGTH_LONG).show();
           return false;
         }
+      }
+
+      /* 页面里的 warn / error 也进诊断日志。只记这两级，且每次启动最多 60 条：
+         推理库偶尔会连续吐警告，全量落盘会把真正的崩溃信息挤掉。 */
+      @Override
+      public boolean onConsoleMessage(android.webkit.ConsoleMessage msg) {
+        if (msg == null) return false;
+        android.webkit.ConsoleMessage.MessageLevel lv = msg.messageLevel();
+        boolean bad = lv == android.webkit.ConsoleMessage.MessageLevel.ERROR
+            || lv == android.webkit.ConsoleMessage.MessageLevel.WARNING;
+        if (bad && consoleLogs < 60) {
+          consoleLogs++;
+          String where = msg.sourceId() == null ? "" : msg.sourceId() + ":" + msg.lineNumber();
+          if (lv == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+            Diag.error("Web", msg.message() + " (" + where + ")", null);
+          } else {
+            Diag.warn("Web", msg.message() + " (" + where + ")", null);
+          }
+        }
+        return false;
       }
     });
 
@@ -560,13 +583,21 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public String ncnnStartEx(final String dataUrl, final String model,
                               final int scale, final int tile) {
-      if (ncnnBusy) return "busy";
+      if (ncnnBusy) {
+        Diag.warn("Infer", "上一次还没结束，拒绝新的请求", null);
+        return "busy";
+      }
       if (dataUrl == null || dataUrl.length() < 32
           || (!"RealESRGAN".equals(model) && !"RealCUGAN".equals(model))
-          || scale < 2 || scale > 4) return "bad_args";
+          || scale < 2 || scale > 4) {
+        Diag.warn("Infer", "参数不合法 model=" + model + " scale=" + scale
+            + " len=" + (dataUrl == null ? 0 : dataUrl.length()), null);
+        return "bad_args";
+      }
       ncnnBusy = true;
       ncnnCancelled = false;
       ncnnTile = (tile >= 16 && tile <= 256) ? tile : 64;
+      Diag.info("Infer", "开始 " + model + " " + scale + "x tile=" + ncnnTile);
       final String du = dataUrl;
       new Thread(new Runnable() {
         @Override
@@ -583,6 +614,7 @@ public class MainActivity extends Activity {
     public String ncnnCancel() {
       if (!ncnnBusy) return "idle";
       ncnnCancelled = true;
+      Diag.warn("Infer", "收到取消请求，结束子进程", null);
       Process p = ncnnProc;
       if (p != null) {
         try { p.destroy(); } catch (Throwable ignore) {}
@@ -765,8 +797,16 @@ public class MainActivity extends Activity {
           o.put("error", eb.toString().substring(0, Math.min(eb.length(), 600)));
         }
         ncnnResultJson = o.toString();
+        if (o.optBoolean("ok", false)) {
+          Diag.info("Infer", "完成 " + model + " " + scale + "x");
+        } else {
+          Diag.error("Infer", "失败 " + model + " " + scale + "x: "
+              + o.optString("error", "?"), null);
+        }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } catch (Throwable e) {
+        Diag.error("Infer", (ncnnCancelled ? "已取消 " : "异常 ")
+            + model + " " + scale + "x: " + e.getMessage(), e);
         try {
           JSONObject o = new JSONObject();
           o.put("ok", false);
@@ -1022,6 +1062,11 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
           final String msg = save(dataUrl, name);
+          if (msg != null && msg.contains("失败")) {
+            Diag.error("Save", msg, null);
+          } else {
+            Diag.info("Save", String.valueOf(msg));
+          }
           runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -1040,9 +1085,11 @@ public class MainActivity extends Activity {
         public void run() {
           String msg;
           try {
-            msg = writeLogFile(buildLog(extra));
+            msg = Diag.saveReport(MainActivity.this,
+                Diag.buildReport(MainActivity.this, extra));
           } catch (Throwable e) {
             msg = "导出失败：" + e.getMessage();
+            Diag.error("Diag", msg, e);
           }
           final String out = msg;
           runOnUiThread(new Runnable() {
@@ -1477,6 +1524,97 @@ public class MainActivity extends Activity {
       return o.toString();
     }
 
+    /* 诊断日志
+       页面只负责展示与点击，报告的拼装、脱敏、落盘、分享都在原生做：
+       环境信息只有原生拿得到，日志文件也只有原生能读。 */
+    @JavascriptInterface
+    public String diagReport(String extra) {
+      return Diag.buildReport(MainActivity.this, extra);
+    }
+
+    @JavascriptInterface
+    public String diagEntries(int limit) {
+      return Diag.entriesJson(MainActivity.this, limit);
+    }
+
+    @JavascriptInterface
+    public int diagCount() {
+      return Diag.countErrors(MainActivity.this);
+    }
+
+    @JavascriptInterface
+    public String feedbackUrl(String extra) {
+      return Diag.feedbackUrl(MainActivity.this, extra);
+    }
+
+    @JavascriptInterface
+    public void diagCopy(final String extra) {
+      final String text = Diag.buildReport(MainActivity.this, extra);
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          android.content.ClipboardManager cm = (android.content.ClipboardManager)
+              MainActivity.this.getSystemService(CLIPBOARD_SERVICE);
+          if (cm == null) {
+            Toast.makeText(MainActivity.this, "当前系统不支持剪贴板", Toast.LENGTH_SHORT).show();
+            return;
+          }
+          cm.setPrimaryClip(android.content.ClipData.newPlainText("Wow 诊断日志", text));
+          Toast.makeText(MainActivity.this, "已复制完整诊断报告", Toast.LENGTH_SHORT).show();
+        }
+      });
+    }
+
+    @JavascriptInterface
+    public void diagExport(final String extra) {
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          String msg;
+          try {
+            msg = Diag.saveReport(MainActivity.this,
+                Diag.buildReport(MainActivity.this, extra));
+          } catch (Throwable e) {
+            msg = "导出失败：" + e.getMessage();
+          }
+          final String out = msg;
+          runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+              Toast.makeText(MainActivity.this, out, Toast.LENGTH_LONG).show();
+            }
+          });
+        }
+      }).start();
+    }
+
+    @JavascriptInterface
+    public void diagShare(final String extra) {
+      try {
+        startActivity(Diag.shareIntent(MainActivity.this,
+            Diag.buildReport(MainActivity.this, extra)));
+      } catch (Throwable e) {
+        Toast.makeText(MainActivity.this, "分享失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+      }
+    }
+
+    @JavascriptInterface
+    public void diagClear() {
+      Diag.clear(MainActivity.this);
+      Diag.info("Diag", "日志已清空");
+    }
+
+    @JavascriptInterface
+    public boolean getAutoUpdate() {
+      return Diag.autoCheck(MainActivity.this);
+    }
+
+    @JavascriptInterface
+    public void setAutoUpdate(boolean on) {
+      Diag.setAutoCheck(MainActivity.this, on);
+      Diag.info("Update", "启动时自动检查更新=" + (on ? "开" : "关"));
+    }
+
     /* 拉清单比版本号；结果统一走 window.__wowUpdate(type, data) 回页面 */
     @JavascriptInterface
     public void checkUpdate() {
@@ -1484,6 +1622,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
           try {
+            Diag.info("Update", "开始检查更新");
             JSONObject m = fetchJson(UPDATE_MANIFEST);
             int remote = m.optInt("versionCode", 0);
             int local = localVersionCode();
@@ -1497,8 +1636,12 @@ public class MainActivity extends Activity {
             d.put("notes", m.optString("notes", ""));
             d.put("currentName", localVersionName());
             d.put("currentCode", local);
+            Diag.info("Update", "远端 " + m.optString("versionName", "?") + " (" + remote
+                + ")，本地 " + localVersionName() + " (" + local
+                + ")，hasUpdate=" + (remote > local));
             emit("check", d);
           } catch (Exception e) {
+            Diag.error("Update", "检查更新失败: " + e.getMessage(), e);
             emit("error", errOf("check", e));
           }
         }
@@ -1516,6 +1659,7 @@ public class MainActivity extends Activity {
         public void run() {
           File out = null;
           try {
+            Diag.info("Update", "开始下载 v" + expectCode + "，预期 " + size + "B");
             File dir = new File(getCacheDir(), "update");
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
             clearDir(dir);
@@ -1553,6 +1697,8 @@ public class MainActivity extends Activity {
             d.put("sha256", actual);
             d.put("versionCode", apCode);
             d.put("versionName", ap.versionName == null ? "" : ap.versionName);
+            Diag.info("Update", "下载完成 " + got + "B，sha256=" + actual
+                + "，包内版本 " + ap.versionName + " (" + apCode + ")");
             emit("downloaded", d);
             final File apk = out;
             runOnUiThread(new Runnable() {
@@ -1563,6 +1709,7 @@ public class MainActivity extends Activity {
             });
           } catch (Exception e) {
             if (out != null && out.exists()) out.delete();
+            Diag.error("Update", "下载或安装失败: " + e.getMessage(), e);
             emit("error", errOf("download", e));
           }
         }
