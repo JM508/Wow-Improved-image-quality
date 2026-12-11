@@ -1214,13 +1214,14 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
           <button type="button" class="st-sw" id="st-sw-autoupd" role="switch"
                   aria-checked="true" aria-label="启动时自动检查更新"><span class="st-sw-k"></span></button>
         </div>
-        <button type="button" class="st-row" id="st-clear-apk">
+        <div class="st-row" id="st-clear-apk">
           <span class="st-row-t is-col">
             <span>清除旧版安装包</span>
             <span class="st-row-s">安装到新版本后，旧版安装包自动清除</span>
           </span>
-          <span class="st-row-v" id="st-clear-apk-val"></span>
-        </button>
+          <button type="button" class="st-sw" id="st-sw-autoclean" role="switch"
+                  aria-checked="true" aria-label="清除旧版安装包"><span class="st-sw-k"></span></button>
+        </div>
         <button type="button" class="st-row" id="st-github">
           <span class="st-row-t is-col">
             <span>GitHub 仓库</span>
@@ -2255,39 +2256,44 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     swAuto.addEventListener("click", function () { setAuto(!autoOn()); });
   }
 
-  /* 清除旧版安装包
-     只删版本号不高于当前已装版本的包；正等着装的新包原生会留着。
-     右侧小字显示还剩多少，没有就不显示。 */
-  var clearApkRow = document.getElementById("st-clear-apk");
-  var clearApkVal = document.getElementById("st-clear-apk-val");
+  /* 清除旧版安装包：开关，控制装完新版后是否自动清掉旧包。
+     打开时顺手清一次，关掉只改设置、旧包留着。默认开。
+     只删版本号不高于当前已装版本的包；正等着装的新包原生会留着。 */
+  var CLEAN_KEY = "wow.upscale.autoCleanApk";
+  var swClean = document.getElementById("st-sw-autoclean");
   function sizeText(n) {
     if (!n || n <= 0) return "";
     if (n >= 1048576) return (Math.round(n / 104857.6) / 10) + " MB";
     return Math.round(n / 1024) + " KB";
   }
-  function refreshApkLeftover() {
-    if (!clearApkVal) return;
-    var n = 0;
-    if (window.WowNative && typeof window.WowNative.apkLeftover === "function") {
-      try { n = Number(window.WowNative.apkLeftover()) || 0; } catch (e) { n = 0; }
+  function cleanOn() {
+    if (window.WowNative && typeof window.WowNative.getAutoCleanApk === "function") {
+      try { return !!window.WowNative.getAutoCleanApk(); } catch (e) {}
     }
-    clearApkVal.textContent = sizeText(n);
+    try {
+      var v = window.localStorage.getItem(CLEAN_KEY);
+      return v === null ? true : v === "1";
+    } catch (e) { return true; }
   }
-  if (clearApkRow) {
-    clearApkRow.addEventListener("click", function () {
-      if (!window.WowNative || typeof window.WowNative.clearOldApks !== "function") {
-        toast("当前环境不支持清理安装包");
-        return;
-      }
-      var r = null;
-      try { r = JSON.parse(window.WowNative.clearOldApks() || "{}"); } catch (e) { r = null; }
-      var n = r ? Number(r.count) || 0 : 0;
-      var b = r ? Number(r.bytes) || 0 : 0;
-      refreshApkLeftover();
-      if (!n) { toast("没有可清除的旧安装包"); return; }
-      toast("已清除 " + n + " 个安装包" + (b > 0 ? "，释放 " + sizeText(b) : ""));
-    });
-    refreshApkLeftover();
+  function sweepApk() {
+    if (!window.WowNative || typeof window.WowNative.clearOldApks !== "function") return;
+    var r = null;
+    try { r = JSON.parse(window.WowNative.clearOldApks() || "{}"); } catch (e) { r = null; }
+    var n = r ? Number(r.count) || 0 : 0;
+    var b = r ? Number(r.bytes) || 0 : 0;
+    if (n > 0) toast("已清除 " + n + " 个安装包" + (b > 0 ? "，释放 " + sizeText(b) : ""));
+  }
+  function setClean(on) {
+    try { window.localStorage.setItem(CLEAN_KEY, on ? "1" : "0"); } catch (e) {}
+    if (window.WowNative && typeof window.WowNative.setAutoCleanApk === "function") {
+      try { window.WowNative.setAutoCleanApk(on); } catch (e) {}
+    }
+    setSw(swClean, on);
+    if (on) sweepApk();
+  }
+  if (swClean) {
+    setSw(swClean, cleanOn());
+    swClean.addEventListener("click", function () { setClean(!cleanOn()); });
   }
 
   var canUpdate = !!(window.WowNative && typeof window.WowNative.checkUpdate === "function");

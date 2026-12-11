@@ -183,14 +183,16 @@ public class MainActivity extends Activity {
     /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir */
     Diag.install(this);
 
-    /* 装完新版第一次启动时，把 cache 里旧的安装包清掉。
+    /* 装完新版第一次启动时，把 cache 里旧的安装包清掉（设置里可以关）。
        放后台线程，别耽误页面起来 */
-    new Thread(new Runnable() {
-      @Override
-      public void run() {
-        pruneOldApks();
-      }
-    }).start();
+    if (Diag.autoCleanApk(this)) {
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          pruneOldApks();
+        }
+      }).start();
+    }
 
     /* 调试通道只在可调试构建里认这个开关：正式包谁都能用 am start 传
        --ez wowdebug true，等于把 JS 桥敞开，不能只凭 extra 决定 */
@@ -417,9 +419,12 @@ public class MainActivity extends Activity {
     safeBottom = bottomPx;
     float d = getResources().getDisplayMetrics().density;
     if (d <= 0) d = 1f;
-    String js = "document.documentElement.style.setProperty('--sat','"
-        + (topPx / d) + "px');document.documentElement.style.setProperty('--sab','"
-        + (bottomPx / d) + "px');";
+    /* 注入可能发生在页面还没解析出 documentElement 的时候（Activity 布局早于
+       页面加载完），裸访问 .style 会抛 TypeError。这里先判空再写；onPageFinished
+       的 resendSafeArea 会补推一次，所以这一次失败不影响最终结果。 */
+    String js = "(function(){var el=document.documentElement;if(!el||!el.style)return;"
+        + "el.style.setProperty('--sat','" + (topPx / d) + "px');"
+        + "el.style.setProperty('--sab','" + (bottomPx / d) + "px');})()";
     if (web != null) web.evaluateJavascript(js, null);
   }
 
@@ -1652,6 +1657,18 @@ public class MainActivity extends Activity {
     public void setAutoUpdate(boolean on) {
       Diag.setAutoCheck(MainActivity.this, on);
       Diag.info("Update", "启动时自动检查更新=" + (on ? "开" : "关"));
+    }
+
+    /* 装完新版是否自动清旧安装包。默认开 */
+    @JavascriptInterface
+    public boolean getAutoCleanApk() {
+      return Diag.autoCleanApk(MainActivity.this);
+    }
+
+    @JavascriptInterface
+    public void setAutoCleanApk(boolean on) {
+      Diag.setAutoCleanApk(MainActivity.this, on);
+      Diag.info("Update", "清除旧版安装包=" + (on ? "开" : "关"));
     }
 
     /* 拉清单比版本号；结果统一走 window.__wowUpdate(type, data) 回页面 */

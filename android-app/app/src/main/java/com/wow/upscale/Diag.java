@@ -66,6 +66,7 @@ public final class Diag {
   private static final String REPO_URL = "https://github.com/JM508/Wow-Improved-image-quality";
   private static final String PREF = "wow_settings";
   private static final String K_AUTO = "auto_check_update";
+  private static final String K_CLEAN_APK = "auto_clean_apk";
 
   private static final Object FILE_LOCK = new Object();
   private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
@@ -316,6 +317,7 @@ public final class Diag {
         .append(" / 通知栏进度=").append(p.getBoolean("notify_progress", false) ? "开" : "关")
         .append(" / 锁屏保活=").append(p.getBoolean("keep_awake", false) ? "开" : "关")
         .append(" / 自动检查更新=").append(p.getBoolean(K_AUTO, true) ? "开" : "关")
+        .append(" / 清除旧版安装包=").append(p.getBoolean(K_CLEAN_APK, true) ? "开" : "关")
         .append('\n');
     String dir = p.getString("save_dir", "");
     sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? "下载/Wow画质提升" : "自定义目录").append('\n');
@@ -443,6 +445,15 @@ public final class Diag {
 
   public static void setAutoCheck(Context ctx, boolean on) {
     ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(K_AUTO, on).apply();
+  }
+
+  /* 装完新版后是否自动清掉 cache 里旧的安装包。默认开 */
+  public static boolean autoCleanApk(Context ctx) {
+    return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(K_CLEAN_APK, true);
+  }
+
+  public static void setAutoCleanApk(Context ctx, boolean on) {
+    ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(K_CLEAN_APK, on).apply();
   }
 
   private static String readIfExists(File f) {
