@@ -653,10 +653,22 @@ public class MainActivity extends Activity {
     /* 取消正在进行的推理：杀掉当前子进程并置取消标志。
        runNcnn 读到进程结束、或结果封装时会按 ncnnCancelled 返回 error:"cancelled"。 */
     @JavascriptInterface
-    public String ncnnCancel() {
+    public synchronized String ncnnCancel() {
       if (!ncnnBusy) return "idle";
       ncnnCancelled = true;
       Diag.warn("Infer", "收到取消请求，结束子进程", null);
+      /* 结果可能已经封装好、页面还没来取。这里一并改写成取消结果，
+         否则用户点了取消，页面反而拿到上一轮算好的图。 */
+      if (ncnnResultJson != null) {
+        try {
+          JSONObject o = new JSONObject();
+          o.put("ok", false);
+          o.put("error", "cancelled");
+          ncnnResultJson = o.toString();
+        } catch (Throwable ignore) {
+          ncnnResultJson = "{\"ok\":false,\"error\":\"cancelled\"}";
+        }
+      }
       Process p = ncnnProc;
       if (p != null) {
         try { p.destroy(); } catch (Throwable ignore) {}
@@ -684,6 +696,7 @@ public class MainActivity extends Activity {
 
     private void runNcnn(String dataUrl, String model, int scale) {
       File inFile = null, outFile = null;
+      Process ownProc = null;
       try {
         boolean realsr = "RealESRGAN".equals(model);
 
@@ -777,6 +790,7 @@ public class MainActivity extends Activity {
           pb.environment().put("LD_LIBRARY_PATH", nativeDir);
           pb.redirectErrorStream(true);
           Process proc = pb.start();
+          ownProc = proc;
           ncnnProc = proc;
           if (ncnnCancelled) { proc.destroyForcibly(); }
           int lastPct = -1;
@@ -879,8 +893,10 @@ public class MainActivity extends Activity {
         }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } finally {
-        ncnnProc = null;
-        ncnnRunning = false;
+        /* 结果被取走后 busy 可能已经放行下一轮。旧线程收尾时不能直接把
+           ncnnProc 清成 null（会让新任务取消失效），也不能在清临时文件期间
+           就放开 running（新任务会撞上同一批 mid*.png）。都放到最后。 */
+        if (ncnnProc == ownProc) ncnnProc = null;
         if (inFile != null) inFile.delete();
         if (outFile != null) outFile.delete();
         File d2 = (inFile != null) ? inFile.getParentFile() : null;
@@ -890,6 +906,7 @@ public class MainActivity extends Activity {
             if (f.getName().startsWith("mid")) f.delete();
           }
         }
+        ncnnRunning = false;
       }
     }
 

@@ -2349,7 +2349,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   var autoChecking = false;
   /* 下载活在原生线程，弹窗随时可开可关；这份状态是唯一真源，
      phase: idle / found / downloading / verifying / done / failed */
-  var up = { phase: "idle", rel: null, pct: 0, version: "", where: "", msg: "" };
+  var up = { phase: "idle", rel: null, pct: 0, version: "", where: "", msg: "", seq: 0 };
   var SKIP_KEY = "wow.upscale.skipVer";
 
   var dlg = document.getElementById("st-dlg");
@@ -2559,8 +2559,12 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
       up.version = d.versionName || up.version;
       if (upVal) upVal.textContent = tr("update_installing", { v: up.version });
       renderDlg();
-      /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位 */
+      /* 安装器弹出来后可能被取消，8 秒后把状态和按钮都复位。
+         记下这一轮的序号：期间又点了安装、已经在下一轮下载的话，
+         旧定时器就不能把新下载的状态清掉，否则按钮会变成点不动。 */
+      var seq = up.seq;
       setTimeout(function () {
+        if (up.seq !== seq || up.phase !== "done") return;
         resetUp();
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
       }, 8000);
@@ -2584,6 +2588,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 
   function startDownload(d) {
     if (!d || up.phase === "downloading" || up.phase === "verifying") return;
+    up.seq++;  /* 让上一次 downloaded 的复位定时器失效 */
     up.phase = "downloading"; up.pct = 0; up.rel = d; up.version = d.versionName || "";
     up.where = ""; up.msg = "";
     skipVersion("");  /* 主动下载新版就清掉旧的跳过记录 */
