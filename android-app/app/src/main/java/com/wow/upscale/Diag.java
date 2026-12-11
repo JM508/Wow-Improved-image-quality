@@ -145,9 +145,13 @@ public final class Diag {
                                 Throwable t, String fixedTs) {
     if (ctx == null) return;
     String ts = fixedTs == null ? stampMs() : fixedTs;
+    /* tag 里带冒号或换行会把「时间 [级别] tag: 内容」的格式撑坏，
+       解析正则认不出来，条目就从列表里消失了，先洗一遍 */
+    String safeTag = tag == null ? "-" : tag.trim().replace(':', '.').replace('\n', ' ').replace('\r', ' ');
+    if (safeTag.isEmpty()) safeTag = "-";
     StringBuilder sb = new StringBuilder(256);
     sb.append(ts).append(" [").append(level).append("] ")
-        .append(tag == null ? "-" : tag.trim()).append(": ")
+        .append(safeTag).append(": ")
         .append(redact(message == null ? "" : message.trim()))
         .append('\n');
     if (t != null) {
@@ -423,6 +427,10 @@ public final class Diag {
     send.setType("text/plain");
     send.putExtra(Intent.EXTRA_STREAM, uri);
     send.putExtra(Intent.EXTRA_SUBJECT, "Wow 画质提升 诊断日志");
+    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    /* 只给 EXTRA_STREAM 不够：部分接收方（微信等）读的是 ClipData，
+       拿不到 uri 就发出去一个空文件 */
+    send.setClipData(new android.content.ClipData("diag", new String[]{"text/plain"}, new android.content.ClipData.Item(uri)));
     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     Intent chooser = Intent.createChooser(send, "分享诊断日志");
     chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

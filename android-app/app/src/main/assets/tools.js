@@ -505,6 +505,12 @@
     var t = FIXED_TILE[model];
     if (!t) return Promise.resolve({ bmp: bmp, w: bmp.width, h: bmp.height });
     var W = Math.ceil(bmp.width / t) * t, H = Math.ceil(bmp.height / t) * t;
+    /* canvas 有尺寸与面积上限，超了不会抛错、只会画不出东西，
+       最后被报成「这张图读不出来」。这种尺寸直接跳过补边，推理照常跑 */
+    var MAX_SIDE = 16384, MAX_AREA = 64 * 1024 * 1024;
+    if (W > MAX_SIDE || H > MAX_SIDE || W * H > MAX_AREA) {
+      return Promise.resolve({ bmp: bmp, w: bmp.width, h: bmp.height });
+    }
     if (W === bmp.width && H === bmp.height) {
       return Promise.resolve({ bmp: bmp, w: bmp.width, h: bmp.height });
     }

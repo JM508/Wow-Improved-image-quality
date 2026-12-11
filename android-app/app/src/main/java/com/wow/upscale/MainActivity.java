@@ -12,6 +12,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -150,7 +151,10 @@ public class MainActivity extends Activity {
   private static final int NET_TIMEOUT_MS = 20000;
   private static final int DOWNLOAD_TIMEOUT_MS = 60000;
 
-  /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装 */
+  /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装。
+     路径同时落 SharedPreferences：去开关页那段时间进程可能被系统回收，
+     只存字段的话回来就断了，表现为「下载完没下文」。 */
+  private static final String K_PENDING_APK = "pending_install_apk";
   private File pendingInstall;
 
   private WebView web;
@@ -179,8 +183,11 @@ public class MainActivity extends Activity {
     /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir */
     Diag.install(this);
 
-    /* 仅当启动时显式带 --ez wowdebug true 才开调试，正常打开不留调试通道 */
-    if (getIntent().getBooleanExtra("wowdebug", false)) {
+    /* 调试通道只在可调试构建里认这个开关：正式包谁都能用 am start 传
+       --ez wowdebug true，等于把 JS 桥敞开，不能只凭 extra 决定 */
+    boolean debuggable = (getApplicationInfo().flags
+        & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    if (debuggable && getIntent().getBooleanExtra("wowdebug", false)) {
       WebView.setWebContentsDebuggingEnabled(true);
     }
 
@@ -869,12 +876,42 @@ public class MainActivity extends Activity {
       }
     }
 
+    /* 空 id 会让 startsWith 恒真，把 index.json 一起删掉，必须挡住 */
     private void histDropFiles(String id) {
+      if (id == null || id.isEmpty()) return;
       File dir = histDir();
       File[] fs = dir.listFiles();
       if (fs == null) return;
+      String a = id + ".";
+      String b = id + "-t.";
       for (File f : fs) {
-        if (f.getName().startsWith(id)) f.delete();
+        String n = f.getName();
+        if (n.startsWith(a) || n.startsWith(b)) f.delete();
+      }
+    }
+
+    /* 一次 read 不保证读满，大图会截断成坏图，这里读到 EOF 为止 */
+    private byte[] readAll(File f) {
+      FileInputStream fi = null;
+      try {
+        fi = new FileInputStream(f);
+        long len = f.length();
+        if (len <= 0 || len > 512L * 1024 * 1024) return null;
+        byte[] out = new byte[(int) len];
+        int off = 0;
+        while (off < out.length) {
+          int n = fi.read(out, off, out.length - off);
+          if (n <= 0) break;
+          off += n;
+        }
+        if (off == out.length) return out;
+        byte[] cut = new byte[off];
+        System.arraycopy(out, 0, cut, 0, off);
+        return cut;
+      } catch (Throwable e) {
+        return null;
+      } finally {
+        if (fi != null) try { fi.close(); } catch (IOException ignore) {}
       }
     }
 
@@ -934,8 +971,10 @@ public class MainActivity extends Activity {
         byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
         if (bytes.length < 64) return "";
 
-        String id = "h" + System.currentTimeMillis();
         File dir = histDir();
+        String base = "h" + System.currentTimeMillis();
+        String id = base;
+        for (int k = 2; new File(dir, id + "." + ext).exists(); k++) id = base + "-" + k;
         FileOutputStream fo = new FileOutputStream(new File(dir, id + "." + ext));
         fo.write(bytes);
         fo.close();
@@ -981,11 +1020,8 @@ public class MainActivity extends Activity {
           JSONObject c = new JSONObject(o.toString());
           File t = new File(dir, o.optString("id") + "-t.webp");
           if (t.exists()) {
-            byte[] tb = new byte[(int) t.length()];
-            FileInputStream fi = new FileInputStream(t);
-            int n = fi.read(tb);
-            fi.close();
-            if (n > 0) {
+            byte[] tb = readAll(t);
+            if (tb != null && tb.length > 0) {
               c.put("thumb", "data:image/webp;base64,"
                   + Base64.encodeToString(tb, Base64.NO_WRAP));
             }
@@ -1007,11 +1043,8 @@ public class MainActivity extends Activity {
           if (o == null || !id.equals(o.optString("id"))) continue;
           File f = new File(histDir(), id + "." + o.optString("ext", "png"));
           if (!f.exists()) return "";
-          byte[] b = new byte[(int) f.length()];
-          FileInputStream fi = new FileInputStream(f);
-          int n = fi.read(b);
-          fi.close();
-          if (n <= 0) return "";
+          byte[] b = readAll(f);
+          if (b == null || b.length == 0) return "";
           return "data:" + o.optString("mime", "image/png") + ";base64,"
               + Base64.encodeToString(b, Base64.NO_WRAP);
         }
@@ -1071,31 +1104,6 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
               Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
-            }
-          });
-        }
-      }).start();
-    }
-
-    /* 导出日志：崩溃记录 + 应用/设备信息 + 页面传来的运行环境参数 */
-    @JavascriptInterface
-    public void exportLog(final String extra) {
-      new Thread(new Runnable() {
-        @Override
-        public void run() {
-          String msg;
-          try {
-            msg = Diag.saveReport(MainActivity.this,
-                Diag.buildReport(MainActivity.this, extra));
-          } catch (Throwable e) {
-            msg = "导出失败：" + e.getMessage();
-            Diag.error("Diag", msg, e);
-          }
-          final String out = msg;
-          runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-              Toast.makeText(MainActivity.this, out, Toast.LENGTH_LONG).show();
             }
           });
         }
@@ -1601,7 +1609,6 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public void diagClear() {
       Diag.clear(MainActivity.this);
-      Diag.info("Diag", "日志已清空");
     }
 
     @JavascriptInterface
@@ -1908,6 +1915,7 @@ public class MainActivity extends Activity {
     try {
       if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
         pendingInstall = apk;
+        prefs().edit().putString(K_PENDING_APK, apk.getAbsolutePath()).apply();
         Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:" + getPackageName()));
         startActivity(i);
@@ -1941,9 +1949,10 @@ public class MainActivity extends Activity {
   }
 
   private void wipeCacheDirs() {
-    deleteChildren(getCacheDir());
+    /* cache/update 里可能躺着已经下好、还没交给安装器的包，清缓存不能顺手删掉 */
+    deleteChildrenExcept(getCacheDir(), "update");
     File ext = getExternalCacheDir();
-    if (ext != null) deleteChildren(ext);
+    if (ext != null) deleteChildrenExcept(ext, "update");
     File aw = new File(getApplicationInfo().dataDir, "app_webview");
     if (aw.isDirectory()) {
       /* 只动缓存类子目录：Local Storage、IndexedDB 里存着主题设置，不能碰 */
@@ -1969,6 +1978,16 @@ public class MainActivity extends Activity {
     File[] kids = dir == null ? null : dir.listFiles();
     if (kids == null) return;
     for (File k : kids) deleteTree(k);
+  }
+
+  /* 同名子项跳过，其余照删 */
+  private static void deleteChildrenExcept(File dir, String keep) {
+    File[] kids = dir == null ? null : dir.listFiles();
+    if (kids == null) return;
+    for (File k : kids) {
+      if (keep != null && keep.equals(k.getName())) continue;
+      deleteTree(k);
+    }
   }
 
   private static void deleteTree(File f) {
@@ -2000,47 +2019,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  /* 崩溃日志 */
-
-  private File crashFile() {
-    return new File(getFilesDir(), "crash.log");
-  }
-
-  private void installCrashHandler() {
-    final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
-    Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
-      @Override
-      public void uncaughtException(Thread t, Throwable e) {
-        try {
-          StringWriter sw = new StringWriter();
-          PrintWriter pw = new PrintWriter(sw);
-          e.printStackTrace(pw);
-          pw.flush();
-          logCrash("线程 " + t.getName(), sw.toString());
-        } catch (Throwable ignore) {
-        }
-        if (prev != null) prev.uncaughtException(t, e);
-      }
-    });
-  }
-
-  private synchronized void logCrash(String where, String detail) {
-    try {
-      String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
-      String text = "[" + ts + "] " + where + "\n" + detail + "\n\n";
-      File f = crashFile();
-      /* 只留最近 40KB，免得日志文件无限长 */
-      if (f.exists() && f.length() > 40960) {
-        String old = readText(f);
-        int cut = old.length() > 30000 ? old.length() - 30000 : 0;
-        text = old.substring(cut) + text;
-      }
-      FileOutputStream fo = new FileOutputStream(f, false);
-      fo.write(text.getBytes("UTF-8"));
-      fo.close();
-    } catch (Throwable ignore) {
-    }
-  }
+  /* 崩溃记录统一走 Diag，这里只留一个读文本的小工具给索引和诊断用 */
 
   private static String readText(File f) throws IOException {
     FileInputStream in = new FileInputStream(f);
@@ -2050,113 +2029,6 @@ public class MainActivity extends Activity {
     while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
     in.close();
     return new String(bo.toByteArray(), "UTF-8");
-  }
-
-  /* 导出日志
-     应用信息 + 设备信息 + 设置 + 最近一次耗时 + 崩溃记录，
-     写成 txt 存进「下载」，方便直接发出去。 */
-  private String buildLog(String extra) {
-    StringBuilder sb = new StringBuilder();
-    String line = "----------------------------------------\n";
-    sb.append("Wow 画质提升 · 诊断日志\n");
-    sb.append("导出时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-        .format(new Date())).append('\n').append(line);
-
-    sb.append("[应用]\n");
-    sb.append("版本: ").append(localVersionName()).append(" (").append(localVersionCode()).append(")\n");
-    sb.append("包名: ").append(getPackageName()).append('\n');
-    try {
-      PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-      sb.append("安装: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-          .format(new Date(pi.firstInstallTime))).append('\n');
-      sb.append("更新: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-          .format(new Date(pi.lastUpdateTime))).append('\n');
-    } catch (Exception ignore) {
-    }
-    sb.append(line);
-
-    sb.append("[设备]\n");
-    sb.append("厂商/型号: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
-    sb.append("系统: Android ").append(Build.VERSION.RELEASE)
-        .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
-    sb.append("ABI: ").append(Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?").append('\n');
-    DisplayMetrics dm = getResources().getDisplayMetrics();
-    sb.append("屏幕: ").append(dm.widthPixels).append('x').append(dm.heightPixels)
-        .append(" @").append(dm.density).append('\n');
-    try {
-      ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-      ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
-      if (am != null) {
-        am.getMemoryInfo(mi);
-        sb.append("内存: 总 ").append(mi.totalMem / 1048576).append(" MB / 可用 ")
-            .append(mi.availMem / 1048576).append(" MB\n");
-      }
-    } catch (Exception ignore) {
-    }
-    try {
-      PackageInfo wv = WebView.getCurrentWebViewPackage();
-      if (wv != null) sb.append("WebView: ").append(wv.packageName).append(' ')
-          .append(wv.versionName).append('\n');
-    } catch (Throwable ignore) {
-    }
-    sb.append(line);
-
-    sb.append("[设置]\n");
-    String dir = prefs().getString(K_DIR, "");
-    sb.append("深色模式: ").append(nightMode ? "深色" : "浅色").append('\n');
-    sb.append("主题色: ").append(Build.VERSION.SDK_INT >= 31 && prefs().getBoolean(K_TONE, true)
-        ? "动态色彩 " + systemAccent() : "默认").append('\n');
-    sb.append("通知栏进度: ").append(prefs().getBoolean(K_NOTIF, false) ? "开" : "关").append('\n');
-    sb.append("锁屏保活: ").append(prefs().getBoolean(K_KEEP, false) ? "开" : "关")
-        .append(" / 电池优化白名单: ").append(batteryExempt() ? "已加" : "未加").append('\n');
-    sb.append("保存目录: ").append(dir == null || dir.isEmpty() ? SAVE_LABEL : treeLabel(Uri.parse(dir))).append('\n');
-    sb.append(line);
-
-    sb.append("[运行环境 / 最近一次耗时]\n");
-    sb.append(extra == null || extra.trim().isEmpty() ? "(无)" : extra.trim()).append('\n');
-    sb.append(line);
-
-    sb.append("[最近崩溃]\n");
-    File cf = crashFile();
-    if (cf.exists()) {
-      try {
-        sb.append(readText(cf));
-      } catch (IOException ignore) {
-        sb.append("(读取失败)\n");
-      }
-    } else {
-      sb.append("(没有记录)\n");
-    }
-    return sb.toString();
-  }
-
-  private String writeLogFile(String text) {
-    String name = "WowUpscale-log-"
-        + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
-    try {
-      byte[] bytes = text.getBytes("UTF-8");
-      if (Build.VERSION.SDK_INT >= 29) {
-        ContentValues cv = new ContentValues();
-        cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
-        cv.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
-        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-        if (uri == null) return "导出失败：系统没有给下载目录写权限";
-        OutputStream os = getContentResolver().openOutputStream(uri);
-        if (os == null) return "导出失败：无法写入下载目录";
-        os.write(bytes);
-        os.close();
-      } else {
-        File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-        if (dir == null) return "导出失败：找不到可写目录";
-        if (!dir.exists()) dir.mkdirs();
-        FileOutputStream fo = new FileOutputStream(new File(dir, name));
-        fo.write(bytes);
-        fo.close();
-      }
-      return "日志已导出到「下载」：" + name;
-    } catch (Exception e) {
-      return "导出失败：" + e.getMessage();
-    }
   }
 
   private String save(String dataUrl, String name) {
@@ -2271,7 +2143,8 @@ public class MainActivity extends Activity {
   @Override
   public void onConfigurationChanged(Configuration cfg) {
     super.onConfigurationChanged(cfg);
-    /* 旋转 / 分屏会换一套系统栏内边距，重新算一遍 */
+    /* 先按新配置更新深浅色，再算栏色；沿用旧值会有一瞬间的错色 */
+    nightMode = (cfg.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     applyBars(nightMode);
     if (web != null) {
       web.evaluateJavascript("window.__wowSyncNight&&window.__wowSyncNight()", null);
@@ -2376,9 +2249,22 @@ public class MainActivity extends Activity {
     super.onResume();
     /* 进程被回收后重建，接着按设置把锁拿回来 */
     applyKeepAwake();
+    /* 进程被回收过的话字段是空的，从磁盘把待装的包捞回来 */
+    if (pendingInstall == null) {
+      String p = prefs().getString(K_PENDING_APK, "");
+      if (!p.isEmpty()) {
+        File f = new File(p);
+        if (f.exists()) {
+          pendingInstall = f;
+        } else {
+          prefs().edit().remove(K_PENDING_APK).apply();
+        }
+      }
+    }
     if (pendingInstall == null) return;
     File apk = pendingInstall;
     pendingInstall = null;
+    prefs().edit().remove(K_PENDING_APK).apply();
     boolean allowed = Build.VERSION.SDK_INT < 26
         || getPackageManager().canRequestPackageInstalls();
     if (allowed) {

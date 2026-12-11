@@ -99,11 +99,13 @@ const SETTINGS_CSS = `
 .st-page { width: 100%; max-width: 560px; margin: 0 auto; }
 .st-page[hidden] { display: none; }
 
+/* 标题栏比安全区再往上收 8px：安全区高度本身包含状态栏图标下的留白，
+   整段吃满会显得标题悬在中间。收 8px 仍不会压到状态栏图标。 */
 .st-bar {
   position: sticky; top: 0; z-index: 3;
   display: grid; grid-template-columns: 44px 1fr 44px; align-items: center;
-  height: calc(56px + var(--sat, env(safe-area-inset-top, 0px)));
-  padding: var(--sat, env(safe-area-inset-top, 0px)) 6px 0;
+  height: calc(52px + max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)));
+  padding: max(0px, calc(var(--sat, env(safe-area-inset-top, 0px)) - 8px)) 6px 0;
   background: var(--page, #f3f4f6);
 }
 .st-title {
@@ -194,6 +196,56 @@ const SETTINGS_CSS = `
   color: var(--accent, #0a84ff);
   background: var(--accent-soft, rgba(10, 132, 255, 0.14));
   border-color: transparent;
+}
+
+/* 诊断日志页 */
+.st-diag-desc {
+  margin: 4px 4px 12px; font-size: 12.5px; line-height: 1.55;
+  color: var(--secondary, #8e8e93);
+}
+.st-diag-env {
+  margin: 0 0 12px; padding: 12px; border-radius: 10px;
+  background: var(--entry, #fff);
+  font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap; word-break: break-all;
+  color: var(--text, #1a1c1f);
+}
+.st-diag-acts { display: flex; gap: 8px; margin-bottom: 16px; }
+.st-diag-btn {
+  flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 6px;
+  font: inherit; font-size: 13.5px; font-weight: 600;
+  color: var(--text, #1a1c1f); background: var(--entry, #fff);
+  border: 1px solid var(--border, #e5e5e7); border-radius: 10px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.st-diag-btn:active { filter: brightness(0.97); }
+.st-diag-btn.is-primary {
+  color: var(--accent, #0a84ff);
+  background: var(--accent-soft, rgba(10, 132, 255, 0.14));
+  border-color: transparent;
+}
+.st-diag-btn:disabled { opacity: 0.45; }
+.st-diag-list { overflow: hidden; background: var(--entry, #fff); border-radius: 10px; }
+.st-diag-item { padding: 10px 12px; }
+.st-diag-item + .st-diag-item { border-top: 1px solid var(--border, #e5e5e7); }
+.st-diag-meta {
+  display: flex; gap: 8px; align-items: baseline;
+  font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--secondary, #8e8e93);
+}
+.st-diag-lv { font-weight: 700; color: var(--secondary, #8e8e93); }
+.st-diag-lv.is-warn { color: #b26a00; }
+.st-diag-lv.is-error, .st-diag-lv.is-crash { color: #c62828; }
+html[data-theme="dark"] .st-diag-lv.is-warn { color: #e0a040; }
+html[data-theme="dark"] .st-diag-lv.is-error,
+html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
+.st-diag-msg {
+  margin-top: 4px; font-size: 13px; line-height: 1.45;
+  white-space: pre-wrap; word-break: break-word;
+}
+.st-diag-empty {
+  margin: 0; padding: 24px 16px; text-align: center;
+  font-size: 13px; color: var(--secondary, #8e8e93);
 }
 
 /* 性能与内存保护页 */
@@ -572,22 +624,6 @@ const SETTINGS_HTML = (aboutList) => `
           <button type="button" class="st-sw" id="st-sw-keep" role="switch"
                   aria-checked="false" aria-label="锁屏后保持画质提升"><span class="st-sw-k"></span></button>
         </div>
-        <button type="button" class="st-row" id="st-log">
-          <span class="st-row-t is-col">
-            <span>导出日志</span>
-            <span class="st-row-s">导出崩溃日志与应用信息，便于排查问题</span>
-          </span>
-          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-               stroke="currentColor" stroke-width="2" stroke-linecap="round"
-               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
-        <button type="button" class="st-row" id="st-update">
-          <span class="st-row-t">检查更新</span>
-          <span class="st-row-v" id="st-update-val">—</span>
-          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-               stroke="currentColor" stroke-width="2" stroke-linecap="round"
-               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
-        </button>
       </div>
 
       <p class="st-group">性能与内存保护</p>
@@ -632,15 +668,6 @@ const SETTINGS_HTML = (aboutList) => `
 
       <p class="st-group">关于</p>
       <div class="st-card">
-        <button type="button" class="st-row" id="st-github">
-          <span class="st-row-t is-col">
-            <span>GitHub 仓库</span>
-            <span class="st-row-s">Wow-Upscale 源码与更新记录</span>
-          </span>
-          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
-               stroke="currentColor" stroke-width="2" stroke-linecap="round"
-               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
-        </button>
         <button type="button" class="st-row" id="st-go-support">
           <span class="st-row-t is-col">
             <span>支持开发</span>
@@ -651,10 +678,84 @@ const SETTINGS_HTML = (aboutList) => `
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
       </div>
+
+      <p class="st-group">问题反馈与诊断</p>
+      <div class="st-card">
+        <button type="button" class="st-row" id="st-feedback">
+          <span class="st-row-t is-col">
+            <span>问题反馈</span>
+            <span class="st-row-s">前往 GitHub 提交 Issue，自动附带机型与脱敏异常摘要</span>
+          </span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <button type="button" class="st-row" id="st-go-diag">
+          <span class="st-row-t is-col">
+            <span>诊断日志</span>
+            <span class="st-row-s">查看、复制、分享或导出本地脱敏运行记录</span>
+          </span>
+          <span class="st-row-v" id="st-diag-count"></span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <p class="st-group">版本</p>
+      <div class="st-card">
+        <button type="button" class="st-row" id="st-update">
+          <span class="st-row-t">检查更新</span>
+          <span class="st-row-v" id="st-update-val">—</span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <div class="st-row" id="st-auto">
+          <span class="st-row-t is-col">
+            <span>启动时自动检查更新</span>
+            <span class="st-row-s">打开应用时静默检查，有新版本才提示</span>
+          </span>
+          <button type="button" class="st-sw" id="st-sw-autoupd" role="switch"
+                  aria-checked="true" aria-label="启动时自动检查更新"><span class="st-sw-k"></span></button>
+        </div>
+        <button type="button" class="st-row" id="st-github">
+          <span class="st-row-t is-col">
+            <span>GitHub 仓库</span>
+            <span class="st-row-s">源码与更新记录</span>
+          </span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        </button>
+      </div>
     </div>
   </section>
 
   ${HISTORY_HTML}
+
+  <section class="st-page" id="st-diag" hidden>
+    <header class="st-bar">
+      <button type="button" class="st-back" id="st-diag-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+             aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 class="st-title">诊断日志</h2>
+      <button type="button" class="st-hist-pick" id="st-diag-clear">清空</button>
+    </header>
+    <div class="st-body">
+      <p class="st-diag-desc">日志只保存在本机，上限 256 KB 自动滚动覆盖，不主动上传；写盘前已自动脱敏令牌与密钥。</p>
+      <pre class="st-diag-env" id="st-diag-env"></pre>
+      <div class="st-diag-acts">
+        <button type="button" class="st-diag-btn" id="st-diag-copy">复制全部</button>
+        <button type="button" class="st-diag-btn" id="st-diag-share">分享文件</button>
+        <button type="button" class="st-diag-btn is-primary" id="st-diag-save">保存到下载</button>
+      </div>
+      <div class="st-diag-list" id="st-diag-list" hidden></div>
+      <p class="st-diag-empty" id="st-diag-empty">暂无运行或异常记录</p>
+    </div>
+  </section>
 
   <section class="st-page" id="st-theme" hidden>
     <header class="st-bar">
@@ -1010,6 +1111,7 @@ const SETTINGS_JS = `
   var pagePerf = document.getElementById("st-perf");
   var pageSupport = document.getElementById("st-support");
   var pageHist = document.getElementById("st-hist");
+  var pageDiag = document.getElementById("st-diag");
   var steps = [];
 
   function showPage(name) {
@@ -1019,9 +1121,12 @@ const SETTINGS_JS = `
     pagePerf.hidden = name !== "perf";
     pageSupport.hidden = name !== "support";
     pageHist.hidden = name !== "hist";
+    pageDiag.hidden = name !== "diag";
     layer.scrollTop = 0;
     if (name === "lang") renderLang();
     if (name === "hist" && typeof window.__wowHistReload === "function") window.__wowHistReload();
+    else if (typeof resetHistPick === "function") resetHistPick();
+    if (name === "diag") renderDiag();
     render();
   }
   function openLayer() {
@@ -1033,6 +1138,7 @@ const SETTINGS_JS = `
     try { history.pushState({ wowSettings: "main" }, ""); } catch (e) {}
     refreshCache();
     if (typeof refreshDir === "function") refreshDir();
+    if (typeof refreshDiagCount === "function") refreshDiagCount();
   }
   function closeLayer(fromHistory) {
     if (layer.hidden) return;
@@ -1095,6 +1201,12 @@ const SETTINGS_JS = `
   });
   document.getElementById("st-go-hist").addEventListener("click", function () {
     push("hist");
+  });
+  document.getElementById("st-diag-back").addEventListener("click", function () {
+    if (steps.length > 1) history.back();
+  });
+  document.getElementById("st-go-diag").addEventListener("click", function () {
+    push("diag");
   });
 
   /* 支持开发：收款码随包放在 assets/support 下，安卓侧直接读这份资源写进相册，
@@ -1360,23 +1472,112 @@ const SETTINGS_JS = `
   }
   refreshDir();
 
-  /* 导出日志
-     原生把崩溃日志、系统信息、设置项和最近一次的耗时拼成一个 txt，落到
-     「下载」里，人可以直接发出去。 */
-  var logRow = document.getElementById("st-log");
-  if (logRow) {
-    logRow.addEventListener("click", function () {
-      var extra = "";
-      try { extra = window.__wowPerf ? window.__wowPerf() : ""; } catch (e) {}
-      var r = native("exportLog", extra);
-      if (r === null) { toast(tr("toast_log_desktop")); return; }
-      toast(tr("toast_log_exporting"));
-    });
+  /* 诊断日志
+     报告、条目、异常计数都从原生取：日志文件在应用私有目录，页面读不到；
+     环境摘要（机型、ColorOS 版本、WebView、内存）也只有原生拿得到。
+     页面只负责把文本铺出来，以及把「复制 / 分享 / 保存」转给原生。 */
+  var diagCountEl = document.getElementById("st-diag-count");
+  function perfExtra() {
+    try { return window.__wowPerf ? JSON.stringify(window.__wowPerf()) : ""; } catch (e) { return ""; }
   }
+  function canDiag() {
+    return !!(window.WowNative && typeof window.WowNative.diagReport === "function");
+  }
+  function refreshDiagCount() {
+    if (!diagCountEl) return;
+    if (!canDiag()) { diagCountEl.textContent = ""; return; }
+    var n = 0;
+    try { n = Number(window.WowNative.diagCount()) || 0; } catch (e) {}
+    diagCountEl.textContent = n > 0 ? n + " 条异常" : "查看";
+  }
+  function renderDiag() {
+    var env = document.getElementById("st-diag-env");
+    var list = document.getElementById("st-diag-list");
+    var empty = document.getElementById("st-diag-empty");
+    if (!canDiag()) {
+      if (env) env.textContent = "当前环境没有本地日志（桌面版或网页版）。";
+      if (list) { list.hidden = true; list.innerHTML = ""; }
+      if (empty) empty.hidden = false;
+      return;
+    }
+    var report = "";
+    try { report = window.WowNative.diagReport(perfExtra()) || ""; } catch (e) {}
+    if (env) env.textContent = report;
+    var items = [];
+    try { items = JSON.parse(window.WowNative.diagEntries(150) || "[]"); } catch (e) {}
+    if (list) {
+      list.innerHTML = "";
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i] || {};
+        var row = document.createElement("div");
+        row.className = "st-diag-item";
+        var meta = document.createElement("div");
+        meta.className = "st-diag-meta";
+        var lv = document.createElement("span");
+        lv.className = "st-diag-lv is-" + String(it.lv || "").toLowerCase();
+        lv.textContent = it.lv || "INFO";
+        var tm = document.createElement("span");
+        tm.textContent = (it.d || "") + " " + (it.t || "");
+        var tg = document.createElement("span");
+        tg.textContent = it.tag || "";
+        meta.appendChild(lv);
+        meta.appendChild(tm);
+        meta.appendChild(tg);
+        var msg = document.createElement("div");
+        msg.className = "st-diag-msg";
+        msg.textContent = it.msg || "";
+        row.appendChild(meta);
+        row.appendChild(msg);
+        list.appendChild(row);
+      }
+      list.hidden = items.length === 0;
+    }
+    if (empty) empty.hidden = items.length > 0;
+    refreshDiagCount();
+  }
+  var diagCopy = document.getElementById("st-diag-copy");
+  if (diagCopy) diagCopy.addEventListener("click", function () {
+    if (!canDiag()) { toast("当前环境不支持复制诊断日志"); return; }
+    window.WowNative.diagCopy(perfExtra());
+  });
+  var diagShare = document.getElementById("st-diag-share");
+  if (diagShare) diagShare.addEventListener("click", function () {
+    if (!canDiag()) { toast("当前环境不支持分享诊断日志"); return; }
+    window.WowNative.diagShare(perfExtra());
+  });
+  var diagSave = document.getElementById("st-diag-save");
+  if (diagSave) diagSave.addEventListener("click", function () {
+    if (!canDiag()) { toast("当前环境不支持导出诊断日志"); return; }
+    window.WowNative.diagExport(perfExtra());
+  });
+  var diagClear = document.getElementById("st-diag-clear");
+  var clearArmed = 0;
+  if (diagClear) diagClear.addEventListener("click", function () {
+    if (!canDiag()) return;
+    var now = Date.now();
+    /* 清空不可恢复，第一次点只换成「再点一次」，3 秒内再点才真删 */
+    if (!clearArmed || now - clearArmed > 3000) {
+      clearArmed = now;
+      diagClear.textContent = "再点一次";
+      setTimeout(function () {
+        if (clearArmed && Date.now() - clearArmed >= 3000) {
+          clearArmed = 0;
+          diagClear.textContent = "清空";
+        }
+      }, 3200);
+      return;
+    }
+    clearArmed = 0;
+    diagClear.textContent = "清空";
+    try { window.WowNative.diagClear(); } catch (e) {}
+    renderDiag();
+    refreshDiagCount();
+    toast("诊断日志已清空");
+  });
 
   /* GitHub 仓库
      安卓走原生的 ACTION_VIEW 交给系统浏览器，桌面没有这条通道就用 window.open。 */
-  var GH_URL = "https://github.com/JM508/Wow-Upscale";
+  var GH_URL = "https://github.com/JM508/Wow-Improved-image-quality";
   var ghRow = document.getElementById("st-github");
   if (ghRow) {
     ghRow.addEventListener("click", function () {
@@ -1385,6 +1586,21 @@ const SETTINGS_JS = `
       if (String(r) !== "ok") toast(String(r || tr("toast_open_fail")));
     });
   }
+
+  /* 问题反馈
+     原生把环境摘要和最近 12 条异常拼成 Issue 正文，直接开 GitHub 的
+     issues/new。没有原生通道（桌面版）就开空白新建页。 */
+  var fbRow = document.getElementById("st-feedback");
+  if (fbRow) fbRow.addEventListener("click", function () {
+    var url = "";
+    if (window.WowNative && typeof window.WowNative.feedbackUrl === "function") {
+      try { url = window.WowNative.feedbackUrl(perfExtra()) || ""; } catch (e) {}
+    }
+    if (!url) url = GH_URL + "/issues/new";
+    var r = native("openUrl", url);
+    if (r === null) { window.open(url, "_blank"); return; }
+    if (String(r) !== "ok") toast(String(r || tr("toast_open_fail")));
+  });
 
   /* 性能与内存保护
      配置存 localStorage，同时挂到 window.__wowPerf 供 tools.js 读取：
@@ -1475,6 +1691,32 @@ const SETTINGS_JS = `
     if (infoRaw) appVer = (JSON.parse(infoRaw) || {}).versionName || "";
   } catch (e) {}
   if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
+
+  /* 启动时自动检查更新
+     默认开。状态存原生 SharedPreferences，清 WebView 数据也不会被重置；
+     桌面版没有原生通道时退到 localStorage。 */
+  var AUTO_KEY = "wow.upscale.autoUpdate";
+  var swAuto = document.getElementById("st-sw-autoupd");
+  function autoOn() {
+    if (window.WowNative && typeof window.WowNative.getAutoUpdate === "function") {
+      try { return !!window.WowNative.getAutoUpdate(); } catch (e) {}
+    }
+    try {
+      var v = window.localStorage.getItem(AUTO_KEY);
+      return v === null ? true : v === "1";
+    } catch (e) { return true; }
+  }
+  function setAuto(on) {
+    try { window.localStorage.setItem(AUTO_KEY, on ? "1" : "0"); } catch (e) {}
+    if (window.WowNative && typeof window.WowNative.setAutoUpdate === "function") {
+      try { window.WowNative.setAutoUpdate(on); } catch (e) {}
+    }
+    setSw(swAuto, on);
+  }
+  if (swAuto) {
+    setSw(swAuto, autoOn());
+    swAuto.addEventListener("click", function () { setAuto(!autoOn()); });
+  }
 
   var canUpdate = !!(window.WowNative && typeof window.WowNative.checkUpdate === "function");
   var autoChecking = false;
@@ -1840,6 +2082,21 @@ const SETTINGS_JS = `
     }
   }
 
+  /* 离开历史页（返回、关设置、跳别的二级页）就把多选状态收掉。
+     否则下次进来按钮还停在「取消」、勾选残留，看着像没退出去。 */
+  function resetHistPick() {
+    picking = false;
+    picked = Object.create(null);
+    if (histGrid) {
+      var cells = histGrid.querySelectorAll(".tool-hist-cell");
+      for (var i = 0; i < cells.length; i++) {
+        cells[i].classList.remove("is-sel");
+        cells[i].setAttribute("aria-label", "查看这张图");
+      }
+    }
+    syncPickUi();
+  }
+
   function renderHist(list) {
     if (!histGrid) return;
     histList = list;
@@ -1983,8 +2240,9 @@ const SETTINGS_JS = `
   apply();
   refreshCache();
 
-  /* 打开应用自动查一次（静默）；查到新版才弹「稍后安装 / 立刻安装」 */
-  if (canUpdate) {
+  /* 打开应用自动查一次（静默）；查到新版才弹「稍后安装 / 立刻安装」。
+     设置里关掉「启动时自动检查更新」后这里直接跳过，手动点仍然能查。 */
+  if (canUpdate && autoOn()) {
     autoChecking = true;
     setTimeout(function () {
       try {

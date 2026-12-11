@@ -42,11 +42,17 @@ const MIME = {
 };
 
 function resolvePath(urlPath) {
-  let rel = decodeURIComponent(urlPath.split("?")[0].split("#")[0]);
+  let rel;
+  try {
+    rel = decodeURIComponent(urlPath.split("?")[0].split("#")[0]);
+  } catch (e) {
+    return null;
+  }
   if (rel.endsWith("/")) rel += "index.html";
   const full = path.join(ROOT, path.normalize(rel).replace(/^([/\\])+/, ""));
-  /* 防穿越：解析完必须还没跑出 ROOT */
-  if (!full.startsWith(ROOT)) return null;
+  /* 防穿越：必须正好是 ROOT，或 ROOT 加分隔符开头的子路径。
+     只比 startsWith(ROOT) 会被 web-evil 这类同前缀目录蒙过去 */
+  if (full !== ROOT && !full.startsWith(ROOT + path.sep)) return null;
   return full;
 }
 
