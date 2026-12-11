@@ -1137,6 +1137,15 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
           <button type="button" class="st-sw" id="st-sw-notif" role="switch"
                   aria-checked="false" aria-label="通知栏画质提升进度"><span class="st-sw-k"></span></button>
         </div>
+        <button type="button" class="st-row" id="st-notif-set">
+          <span class="st-row-t is-col">
+            <span>系统通知设置</span>
+            <span class="st-row-s">没有声音或横幅时，把本应用的通知级别调成「高」</span>
+          </span>
+          <svg class="st-chev" viewBox="0 0 24 24" width="18" height="18" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
         <div class="st-row" id="st-keep">
           <span class="st-row-t is-col">
             <span>锁屏后保持画质提升</span>
@@ -1987,6 +1996,15 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     });
   }
   renderNotif();
+
+  /* 系统把本应用的通知级别设成「默认」时，渠道里写的高优先级会被压下来，
+     横幅和声音都没了。系统设置改不了，只能把入口摆出来让用户自己调。 */
+  var notifSetRow = document.getElementById("st-notif-set");
+  if (notifSetRow) {
+    notifSetRow.addEventListener("click", function () {
+      if (native("openNotifySettings") === null) toast(tr("toast_notif_desktop"));
+    });
+  }
 
   /* 锁屏后保持画质提升
      开关交给原生：开启时持 CPU 锁与 WiFi 锁，屏幕熄灭后页面里的推理和网络

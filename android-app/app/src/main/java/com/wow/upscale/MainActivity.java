@@ -20,6 +20,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -126,7 +128,11 @@ public class MainActivity extends Activity {
   private static final String K_TONE = "dynamic_color";
   private static final String K_AUTO = "auto_check_update";
   private static final String CH_PROGRESS = "upscale_progress";
-  private static final String CH_DONE = "upscale_done";
+  /* 渠道建好之后属性就锁死，改代码也不会生效，只能换 id。
+     1.85 的 upscale_done 建成了 DEFAULT，不弹横幅也不震动，等于没提醒，
+     这里换成 v2 并按 HIGH 建，旧的那个建完就删掉。 */
+  private static final String CH_DONE = "upscale_done_v2";
+  private static final String CH_DONE_OLD = "upscale_done";
   private static final int NID_PROGRESS = 7101;
   private static final int NID_DONE = 7102;
 
@@ -1265,7 +1271,7 @@ public class MainActivity extends Activity {
       NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
       if (nm == null) return;
       /* 两条通知分渠道：进度这条必须安静（每秒刷一次，响了没法用），
-         完成那条要能亮屏弹出来，所以走 DEFAULT */
+         完成那条要能出声、能弹横幅，所以走 HIGH 并把声音和震动显式写上 */
       if (nm.getNotificationChannel(CH_PROGRESS) == null) {
         NotificationChannel ch = new NotificationChannel(CH_PROGRESS, "增强进度",
             NotificationManager.IMPORTANCE_LOW);
@@ -1276,9 +1282,21 @@ public class MainActivity extends Activity {
       }
       if (nm.getNotificationChannel(CH_DONE) == null) {
         NotificationChannel ch = new NotificationChannel(CH_DONE, "增强完成",
-            NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationManager.IMPORTANCE_HIGH);
         ch.setShowBadge(true);
+        ch.enableVibration(true);
+        ch.setVibrationPattern(new long[] { 0, 180, 120, 180 });
+        AudioAttributes attrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+        ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), attrs);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
+      }
+      /* 旧渠道留着会在系统设置里多出一个同样的「增强完成」，顺手清掉 */
+      if (nm.getNotificationChannel(CH_DONE_OLD) != null) {
+        nm.deleteNotificationChannel(CH_DONE_OLD);
       }
     }
 
@@ -1488,6 +1506,13 @@ public class MainActivity extends Activity {
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(false)
                 .setWhen(System.currentTimeMillis());
+            if (Build.VERSION.SDK_INT < 26) {
+              /* 8.0 以下没有渠道，声音和震动只能挂在通知上 */
+              b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
+              b.setVibrate(new long[] { 0, 180, 120, 180 });
+            }
+            /* 同一个 id 连发两次，系统会当成内容更新静默处理，先收掉再发才能再提示一次 */
+            nm.cancel(NID_DONE);
             nm.notify(NID_DONE, b.build());
           } catch (Throwable ignore) {
           }
@@ -1715,6 +1740,29 @@ public class MainActivity extends Activity {
     public void setAutoCleanApk(boolean on) {
       Diag.setAutoCleanApk(MainActivity.this, on);
       Diag.info("Update", "清除旧版安装包=" + (on ? "开" : "关"));
+    }
+
+    /* 应用级通知级别被系统设成「默认」时，渠道里写的 HIGH 会被压回 DEFAULT，
+       横幅和提示音都没了。这个值只有系统设置能改，页面那边摆个入口跳过去。 */
+    @JavascriptInterface
+    public void openNotifySettings() {
+      runOnUiThread(new Runnable() {
+        @Override
+        public void run() {
+          try {
+            Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(i);
+          } catch (Throwable e) {
+            try {
+              Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+              i.setData(Uri.parse("package:" + getPackageName()));
+              startActivity(i);
+            } catch (Throwable ignore) {
+            }
+          }
+        }
+      });
     }
 
     /* 拉清单比版本号；结果统一走 window.__wowUpdate(type, data) 回页面 */
