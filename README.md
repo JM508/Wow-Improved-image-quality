@@ -5,7 +5,7 @@
 模型是 Real-CUGAN 和 Real-ESRGAN：前者对插画、二次元的线条更友好，后者偏实拍和动画。安卓版优先用 ncnn + Vulkan 走 GPU，GPU 关掉或者机器不支持，就退回 onnxruntime-web。
 
 - 下载：<https://github.com/JM508/Wow-Improved-image-quality/releases>
-- 网页版（不用装）：<https://wow-d9s.pages.dev/tools/upscale/>
+- 网页版：<https://wow-d9s.pages.dev/tools/upscale/>
 - 工具列表：<https://wow-d9s.pages.dev/tools/>
 
 系统要 Android 8.0（API 26）以上，arm64-v8a。
