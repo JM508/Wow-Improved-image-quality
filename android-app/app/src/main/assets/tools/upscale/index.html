@@ -770,6 +770,8 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   color: var(--secondary, #8e8e93); text-align: center;
 }
 .st-dlg-n:empty { display: none; }
+/* 确认弹窗没有备注那一行，正文自己把下边距撑开 */
+#st-cf .st-dlg-p { margin-bottom: 18px; }
 .st-dlg-prog { margin: 4px 0 16px; }
 .st-dlg-prog[hidden] { display: none; }
 .st-dlg-track {
@@ -1208,13 +1210,17 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg>
         </button>
         <div class="st-row" id="st-auto">
-          <span class="st-row-t is-col">
-            <span>启动时自动检查更新</span>
-            <span class="st-row-s">打开应用时静默检查，有新版本才提示</span>
-          </span>
+          <span class="st-row-t">启动时自动检查更新</span>
           <button type="button" class="st-sw" id="st-sw-autoupd" role="switch"
                   aria-checked="true" aria-label="启动时自动检查更新"><span class="st-sw-k"></span></button>
         </div>
+        <button type="button" class="st-row" id="st-clear-apk">
+          <span class="st-row-t is-col">
+            <span>清除旧版安装包</span>
+            <span class="st-row-s">安装到新版本后，旧版安装包自动清除</span>
+          </span>
+          <span class="st-row-v" id="st-clear-apk-val"></span>
+        </button>
         <button type="button" class="st-row" id="st-github">
           <span class="st-row-t is-col">
             <span>GitHub 仓库</span>
@@ -1521,6 +1527,17 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   </div>
 </div>
 
+<div class="st-modal" id="st-cf" hidden>
+  <div class="st-dlg" role="dialog" aria-modal="true" aria-labelledby="st-cf-title">
+    <h3 class="st-dlg-h" id="st-cf-title"></h3>
+    <p class="st-dlg-p" id="st-cf-p"></p>
+    <button type="button" class="st-dlg-btn st-dlg-primary" id="st-cf-ok"></button>
+    <div class="st-dlg-sub">
+      <button type="button" class="st-dlg-link" id="st-cf-no"></button>
+    </div>
+  </div>
+</div>
+
 
 <div class="tool-view" id="tol-view" hidden>
   <div class="tool-view-top">
@@ -1678,6 +1695,13 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 
   window.addEventListener("popstate", function () {
     if (skipPop > 0) { skipPop--; return; }
+    /* 确认弹窗开着时，返回键先关它，当作「否」。
+       这一下已经弹掉了页面的一格历史，补回来，层级才不会错位。 */
+    if (cf && !cf.hidden) {
+      closeCf(false);
+      try { history.pushState({ wowSettings: steps[steps.length - 1] || "main" }, ""); } catch (e) {}
+      return;
+    }
     /* 弹窗开着时，返回键先关弹窗 */
     if (dlg && !dlg.hidden) { dlgPushed = false; hideDlg(false); return; }
     if (layer.hidden || !steps.length) return;
@@ -2076,28 +2100,16 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     window.WowNative.diagExport(perfExtra());
   });
   var diagClear = document.getElementById("st-diag-clear");
-  var clearArmed = 0;
   if (diagClear) diagClear.addEventListener("click", function () {
     if (!canDiag()) return;
-    var now = Date.now();
-    /* 清空不可恢复，第一次点只换成「再点一次」，3 秒内再点才真删 */
-    if (!clearArmed || now - clearArmed > 3000) {
-      clearArmed = now;
-      diagClear.textContent = "再点一次";
-      setTimeout(function () {
-        if (clearArmed && Date.now() - clearArmed >= 3000) {
-          clearArmed = 0;
-          diagClear.textContent = "清空";
-        }
-      }, 3200);
-      return;
-    }
-    clearArmed = 0;
-    diagClear.textContent = "清空";
-    try { window.WowNative.diagClear(); } catch (e) {}
-    renderDiag();
-    refreshDiagCount();
-    toast("诊断日志已清空");
+    confirmAsk("清空诊断日志", "确认清空诊断日志，清空后无法恢复。", "立刻清空", "暂不清空")
+      .then(function (ok) {
+        if (!ok) return;
+        try { window.WowNative.diagClear(); } catch (e) {}
+        renderDiag();
+        refreshDiagCount();
+        toast("诊断日志已清空");
+      });
   });
 
   /* GitHub 仓库
@@ -2243,6 +2255,41 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     swAuto.addEventListener("click", function () { setAuto(!autoOn()); });
   }
 
+  /* 清除旧版安装包
+     只删版本号不高于当前已装版本的包；正等着装的新包原生会留着。
+     右侧小字显示还剩多少，没有就不显示。 */
+  var clearApkRow = document.getElementById("st-clear-apk");
+  var clearApkVal = document.getElementById("st-clear-apk-val");
+  function sizeText(n) {
+    if (!n || n <= 0) return "";
+    if (n >= 1048576) return (Math.round(n / 104857.6) / 10) + " MB";
+    return Math.round(n / 1024) + " KB";
+  }
+  function refreshApkLeftover() {
+    if (!clearApkVal) return;
+    var n = 0;
+    if (window.WowNative && typeof window.WowNative.apkLeftover === "function") {
+      try { n = Number(window.WowNative.apkLeftover()) || 0; } catch (e) { n = 0; }
+    }
+    clearApkVal.textContent = sizeText(n);
+  }
+  if (clearApkRow) {
+    clearApkRow.addEventListener("click", function () {
+      if (!window.WowNative || typeof window.WowNative.clearOldApks !== "function") {
+        toast("当前环境不支持清理安装包");
+        return;
+      }
+      var r = null;
+      try { r = JSON.parse(window.WowNative.clearOldApks() || "{}"); } catch (e) { r = null; }
+      var n = r ? Number(r.count) || 0 : 0;
+      var b = r ? Number(r.bytes) || 0 : 0;
+      refreshApkLeftover();
+      if (!n) { toast("没有可清除的旧安装包"); return; }
+      toast("已清除 " + n + " 个安装包" + (b > 0 ? "，释放 " + sizeText(b) : ""));
+    });
+    refreshApkLeftover();
+  }
+
   var canUpdate = !!(window.WowNative && typeof window.WowNative.checkUpdate === "function");
   var autoChecking = false;
   /* 下载活在原生线程，弹窗随时可开可关；这份状态是唯一真源，
@@ -2253,6 +2300,41 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   var dlg = document.getElementById("st-dlg");
   var dlgPushed = false;
   var skipPop = 0;
+
+  /* 通用确认弹窗：两个选项，返回 Promise<boolean>。
+     用设置页这套卡片，跟系统对话框的观感差太多。
+     这里不压历史栈：压了就得在关闭时 back 一次，连点两下按钮再按返回
+     很容易和页面自己的返回抢同一格。改成返回键触发时关掉弹窗、再把
+     刚被弹掉的那格补回来，页面层级不会错位。 */
+  var cf = document.getElementById("st-cf");
+  var cfDone = null;
+  function closeCf(ok) {
+    if (!cf || cf.hidden) return;
+    cf.hidden = true;
+    var cb = cfDone;
+    cfDone = null;
+    if (cb) cb(!!ok);
+  }
+  function confirmAsk(title, msg, okText, noText) {
+    return new Promise(function (resolve) {
+      if (!cf) { resolve(false); return; }
+      if (cfDone) {
+        var prev = cfDone;
+        cfDone = null;
+        prev(false);
+      }
+      document.getElementById("st-cf-title").textContent = title || "";
+      document.getElementById("st-cf-p").textContent = msg || "";
+      document.getElementById("st-cf-ok").textContent = okText || "确定";
+      document.getElementById("st-cf-no").textContent = noText || "取消";
+      cfDone = resolve;
+      cf.hidden = false;
+    });
+  }
+  if (cf) {
+    document.getElementById("st-cf-ok").addEventListener("click", function () { closeCf(true); });
+    document.getElementById("st-cf-no").addEventListener("click", function () { closeCf(false); });
+  }
 
   function skippedVersion() {
     try { return window.localStorage.getItem(SKIP_KEY) || ""; } catch (e) { return ""; }
@@ -2728,14 +2810,18 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
       var ids = [];
       for (var k in picked) if (picked[k]) ids.push(k);
       if (!ids.length) return;
-      for (var i = 0; i < ids.length; i++) {
-        try { native("historyDelete", ids[i]); } catch (e) {}
-      }
-      picking = false;
-      picked = Object.create(null);
-      syncPickUi();
-      loadHist();
-      toast("已删除 " + ids.length + " 张");
+      confirmAsk("删除历史记录", "确认清除已选历史记录", "是", "否")
+        .then(function (ok) {
+          if (!ok) return;
+          for (var i = 0; i < ids.length; i++) {
+            try { native("historyDelete", ids[i]); } catch (e) {}
+          }
+          picking = false;
+          picked = Object.create(null);
+          syncPickUi();
+          loadHist();
+          toast("已删除 " + ids.length + " 张");
+        });
     });
   }
 

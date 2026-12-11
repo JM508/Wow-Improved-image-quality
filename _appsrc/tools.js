@@ -93,10 +93,12 @@
     tipEl.hidden = !text;
   }
   /* 圆形进度环 + 平滑逼近。
-     原生 ncnn 推理很快（数秒），stdout 常常只吐出 1%、2% 就结束，
-     直接照真实值画会「1% → 2% → 瞬间 100%」。这里让显示值朝目标缓动，
-     原生模式下再按经过时间缓慢自动爬升（封顶 90%），到 done 才补满 100%，
-     观感连续、又不会假装完成。wasm 模式关掉自动爬升，跟真实分块进度走。 */
+     原生 ncnn 推理只要几秒，stdout 常常只吐 1%、2% 就结束，照实画就是
+     「1% → 2% → 满」。这里让显示值朝目标缓动，原生模式下再按经过时间
+     慢慢爬到 90%，done 才补满；wasm 有真实分块进度，不做时间爬升。
+     爬升的时间基准必须跟 rAF 时间戳同源。以前拿 Date.now() 存起点，
+     又拿 rAF 的 performance 时间戳去减，差值是极大负数，exp 溢出，
+     爬升等于没生效——表现就是只有 1%、2%，然后一下跳到 100%。 */
   var RING_C = 2 * Math.PI * 52;   // 与 CSS stroke-dasharray 一致
   var prog = { shown: 0, target: 0, raf: 0, auto: false, t0: 0, last: 0 };
   function paintProg(p) {
@@ -113,15 +115,18 @@
     var d = prog;
     var dt = d.last ? Math.min(200, now - d.last) : 16;
     d.last = now;
+    /* 起点在循环里取，跟 now 用的是同一个时钟 */
+    if (!d.t0) d.t0 = now;
     var goal = d.target;
     if (d.auto && goal < 90) {
       /* 原生模式：按时间从 0 平滑爬向 90%，遇到真实锚点取较大者 */
-      var elapsed = (now - d.t0) / 1000;
+      var elapsed = Math.max(0, (now - d.t0) / 1000);
       var byTime = 90 * (1 - Math.exp(-elapsed / 6));   // 约 6 秒时间常数
       goal = Math.max(goal, byTime);
     }
     if (d.shown < goal) {
-      var step = Math.max(0.6, (goal - d.shown) * 0.12);
+      /* 每帧最多走 0.8%，从 90 补到 100 大约 0.2 秒，不再是一帧闪到满 */
+      var step = Math.min(0.8, Math.max(0.35, (goal - d.shown) * 0.10));
       d.shown = Math.min(goal, d.shown + step);
     } else if (d.shown > goal) {
       d.shown = Math.max(goal, d.shown - (d.shown - goal) * 0.3);
@@ -145,7 +150,7 @@
     pct = Math.max(0, Math.min(100, pct || 0));
     if (pct > prog.target) prog.target = pct;
     if (!prog.raf) {
-      prog.t0 = Date.now(); prog.last = 0;
+      prog.t0 = 0; prog.last = 0;
       prog.raf = requestAnimationFrame(progLoop);
     }
   }

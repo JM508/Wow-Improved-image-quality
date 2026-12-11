@@ -183,6 +183,15 @@ public class MainActivity extends Activity {
     /* 诊断日志：滚动记录 + 崩溃兜底，只落本机 filesDir */
     Diag.install(this);
 
+    /* 装完新版第一次启动时，把 cache 里旧的安装包清掉。
+       放后台线程，别耽误页面起来 */
+    new Thread(new Runnable() {
+      @Override
+      public void run() {
+        pruneOldApks();
+      }
+    }).start();
+
     /* 调试通道只在可调试构建里认这个开关：正式包谁都能用 am start 传
        --ez wowdebug true，等于把 JS 桥敞开，不能只凭 extra 决定 */
     boolean debuggable = (getApplicationInfo().flags
@@ -1469,6 +1478,29 @@ public class MainActivity extends Activity {
       return Math.max(0, before - dirSize(dir));
     }
 
+    /* 设置里「清除旧版安装包」用的：只删版本号不高于当前已装版本的包。
+       比当前版本新的包可能还等着装，不能碰。 */
+    @JavascriptInterface
+    public String clearOldApks() {
+      return pruneOldApks().toString();
+    }
+
+    /* 页面右侧那行小字要显示还剩多少，返回字节数 */
+    @JavascriptInterface
+    public long apkLeftover() {
+      long n = 0;
+      File dir = new File(getCacheDir(), "update");
+      File[] fs = dir.listFiles();
+      if (fs == null) return 0;
+      int local = localVersionCode();
+      for (File f : fs) {
+        if (!f.isFile()) continue;
+        if (!f.getName().toLowerCase().endsWith(".apk")) continue;
+        if (apkCodeOf(f) <= local) n += f.length();
+      }
+      return n;
+    }
+
     /* 系统当前是不是深色。页面的「跟随系统」必须问这里，不能靠
        prefers-color-scheme：WebView 的媒体查询受 App 主题影响，
        系统明明没开深色也可能报 dark（上一版就是这么误判的）。 */
@@ -1666,11 +1698,32 @@ public class MainActivity extends Activity {
         public void run() {
           File out = null;
           try {
-            Diag.info("Update", "开始下载 v" + expectCode + "，预期 " + size + "B");
             File dir = new File(getCacheDir(), "update");
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+            File target = new File(dir, "wow-upscale-v" + expectCode + ".apk");
+            /* 上次下好的包还在（安装器被取消、或者中途退出），校验通过就直接装，
+               不要再清目录重下十几 MB */
+            if (reusableApk(target, sha256, expectCode)) {
+              Diag.info("Update", "复用已下载的 v" + expectCode + " 安装包");
+              out = target;
+              JSONObject d = new JSONObject();
+              d.put("bytes", target.length());
+              d.put("sha256", sha256Of(target));
+              d.put("versionCode", expectCode);
+              d.put("versionName", "");
+              emit("downloaded", d);
+              final File keep = target;
+              runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                  installApk(keep);
+                }
+              });
+              return;
+            }
+            Diag.info("Update", "开始下载 v" + expectCode + "，预期 " + size + "B");
             clearDir(dir);
-            out = new File(dir, "wow-upscale-v" + expectCode + ".apk");
+            out = target;
             long got;
             try {
               got = download(resolveUrl(url), out, size);
@@ -1899,6 +1952,62 @@ public class MainActivity extends Activity {
     } catch (Exception e) {
       return 0;
     }
+  }
+
+  /* 读包里的 versionCode；读不出来给 -1，调用方按「旧包」处理 */
+  private int apkCodeOf(File f) {
+    try {
+      PackageInfo pi = getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+      if (pi == null) return -1;
+      return Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+    } catch (Throwable e) {
+      return -1;
+    }
+  }
+
+  /* 删掉 cache/update 里已经不用的安装包。
+     判定用版本号：不高于当前已装版本的都算旧包；比当前版本新的可能正等着装，
+     留着。装完新版第一次启动时，当前版本已经追平，旧包自然被清掉。 */
+  private JSONObject pruneOldApks() {
+    JSONObject r = new JSONObject();
+    int n = 0;
+    long bytes = 0;
+    try {
+      int local = localVersionCode();
+      File dir = new File(getCacheDir(), "update");
+      File[] fs = dir.listFiles();
+      if (fs != null) {
+        for (File f : fs) {
+          if (!f.isFile()) continue;
+          if (!f.getName().toLowerCase().endsWith(".apk")) continue;
+          if (apkCodeOf(f) > local) continue;
+          long len = f.length();
+          if (f.delete()) {
+            n++;
+            bytes += len;
+          }
+        }
+      }
+      r.put("count", n);
+      r.put("bytes", bytes);
+    } catch (Throwable e) {
+      Diag.warn("Update", "清理旧安装包失败: " + e.getMessage(), null);
+    }
+    return r;
+  }
+
+  /* 上次下好的包还在、sha 与版本号都对得上，就直接装，别再清目录重下 */
+  private boolean reusableApk(File f, String sha, int code) {
+    if (f == null || !f.isFile() || f.length() <= 0) return false;
+    if (code > 0 && apkCodeOf(f) != code) return false;
+    if (sha != null && sha.length() >= 32) {
+      try {
+        if (!sha.equalsIgnoreCase(sha256Of(f))) return false;
+      } catch (Exception e) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private String localVersionName() {
