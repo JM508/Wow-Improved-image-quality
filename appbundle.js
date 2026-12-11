@@ -300,13 +300,14 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
 .st-about-card .tool-list { padding-left: 16px; font-size: 13.5px; line-height: 1.9; }
 .st-about-card .tool-list li + li { margin-top: 8px; }
 
-/* 发现新版本：居中弹窗，两个按钮并排 */
+/* 发现新版本：底部弹出（bottom sheet）；确认弹窗仍居中 */
 .st-modal {
   position: fixed; inset: 0; z-index: 200;
   display: flex; align-items: center; justify-content: center;
   padding: 24px; background: rgba(0, 0, 0, 0.42);
 }
 .st-modal[hidden] { display: none; }
+.st-modal.st-sheet { align-items: flex-end; padding: 0; }
 .st-dlg {
   width: 100%; max-width: 320px;
   padding: 22px 20px 16px;
@@ -314,6 +315,23 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   border-radius: 16px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
   animation: st-pop 0.18s ease-out;
+}
+/* 底部弹出：贴底、顶部圆角、垫安全区，从屏幕下沿滑上来 */
+.st-modal.st-sheet .st-dlg {
+  max-width: 560px;
+  padding: 10px 20px calc(14px + var(--sab, env(safe-area-inset-bottom, 0px)));
+  border-radius: 20px 20px 0 0;
+  max-height: 88vh; overflow-y: auto;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.24);
+  animation: st-up 0.26s cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+.st-dlg-grab {
+  display: block; width: 36px; height: 4px; margin: 0 auto 14px;
+  border-radius: 2px; background: var(--secondary, #c7c7cc); opacity: 0.5;
+}
+@keyframes st-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 @keyframes st-pop {
   from { opacity: 0; transform: scale(0.96); }
@@ -615,7 +633,7 @@ const SETTINGS_HTML = (aboutList) => `
       <div class="st-card">
         <button type="button" class="st-row" id="st-go-lang">
           <span class="st-row-t is-col">
-            <span>语言</span>
+            <span>语言/Language</span>
             <span class="st-row-s">应用界面的显示语言</span>
           </span>
           <span class="st-row-v" id="st-lang-val">跟随系统</span>
@@ -635,11 +653,11 @@ const SETTINGS_HTML = (aboutList) => `
         </button>
         <div class="st-row" id="st-notif">
           <span class="st-row-t is-col">
-            <span>通知栏画质提升进度</span>
+            <span>通知栏提醒（进度与完成）</span>
             <span class="st-row-s" id="st-notif-s">未开启，画质提升通知将不可见</span>
           </span>
           <button type="button" class="st-sw" id="st-sw-notif" role="switch"
-                  aria-checked="false" aria-label="通知栏画质提升进度"><span class="st-sw-k"></span></button>
+                  aria-checked="false" aria-label="通知栏提醒（进度与完成）"><span class="st-sw-k"></span></button>
         </div>
         <button type="button" class="st-row" id="st-notif-set">
           <span class="st-row-t is-col">
@@ -855,7 +873,7 @@ const SETTINGS_HTML = (aboutList) => `
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
              aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
-      <h2 class="st-title">语言</h2>
+      <h2 class="st-title">语言/Language</h2>
     </header>
     <div class="st-body">
       <div class="st-card">
@@ -1029,8 +1047,9 @@ const SETTINGS_HTML = (aboutList) => `
 </div>
 <p class="st-toast" id="st-toast" role="status" aria-live="polite"></p>
 
-<div class="st-modal" id="st-dlg" hidden>
+<div class="st-modal st-sheet" id="st-dlg" hidden>
   <div class="st-dlg" role="dialog" aria-modal="true" aria-labelledby="st-dlg-title">
+    <span class="st-dlg-grab" aria-hidden="true"></span>
     <h3 class="st-dlg-h" id="st-dlg-title">发现新版本</h3>
     <p class="st-dlg-p" id="st-dlg-p"></p>
     <div class="st-dlg-log">
@@ -1416,9 +1435,10 @@ const SETTINGS_JS = `
     }
   });
 
-  /* 通知栏画质提升进度
+  /* 通知栏提醒
+     一个开关同时管两条通知：处理中的进度条、出图完成的提醒，文案写明两者。
      开关状态存在本机；真正能不能发通知由原生判断（Android 13 起要权限）。
-     关掉时按钮下面直接写明「增强通知将不可见」，不留悬念。 */
+     关掉时按钮下面直接写明「画质提升通知将不可见」，不留悬念。 */
   var NKEY = "wow.upscale.notify";
   var notifOn = false;
   try { notifOn = localStorage.getItem(NKEY) === "1"; } catch (e) {}

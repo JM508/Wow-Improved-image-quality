@@ -684,8 +684,12 @@
         }
         draw(result, cw, ch);
         if (dimsEl) {
+          /* 只有安卓包会走到这里（网页版没有原生桥），但 i18n 对象仍按可选处理：
+             缺了就当没有，别为一行文案把整轮结果判成失败 */
           dimsEl.textContent = state.inW + " × " + state.inH + " → " + cw + " × " + ch
-            + window.__wowI18n.t("t_times", { n: f });
+            + (window.__wowI18n
+              ? window.__wowI18n.t("t_times", { n: f })
+              : " (" + f + "x)");
         }
         progress(100, true);
         state.busy = false;

@@ -599,7 +599,10 @@ public class MainActivity extends Activity {
     private volatile boolean ncnnCancelled = false;
     private volatile Process ncnnProc = null;
     private volatile int ncnnTile = 64;
-    private String ncnnResultJson = null;
+    /* 线程是否还在跑。busy 只在页面取走结果时才复位，页面重载或回调丢失时
+       会一直停在 true，所以需要一个「真的还在算」的独立标志来区分 */
+    private volatile boolean ncnnRunning = false;
+    private volatile String ncnnResultJson = null;
 
     /* 异步启动：立刻返回，进度走 window.__wowNcnnProgress，完成走 __wowNcnnDone。
        完成后页面调 ncnnResult() 取一次结果（取走即复位）。 */
@@ -613,8 +616,17 @@ public class MainActivity extends Activity {
     public String ncnnStartEx(final String dataUrl, final String model,
                               final int scale, final int tile) {
       if (ncnnBusy) {
-        Diag.warn("Infer", "上一次还没结束，拒绝新的请求", null);
-        return "busy";
+        /* 上一轮已经算完、但页面没来取结果（页面重载、回调丢失）时，
+           busy 会永久停在 true，之后每次点「开始」都只回 busy。这里把残留
+           结果丢掉继续跑，别让用户只能杀进程 */
+        if (!ncnnRunning) {
+          Diag.warn("Infer", "上一轮结果未被取走，丢弃后继续", null);
+          ncnnResultJson = null;
+          ncnnBusy = false;
+        } else {
+          Diag.warn("Infer", "上一次还没结束，拒绝新的请求", null);
+          return "busy";
+        }
       }
       if (dataUrl == null || dataUrl.length() < 32
           || (!"RealESRGAN".equals(model) && !"RealCUGAN".equals(model))
@@ -624,6 +636,7 @@ public class MainActivity extends Activity {
         return "bad_args";
       }
       ncnnBusy = true;
+      ncnnRunning = true;
       ncnnCancelled = false;
       ncnnTile = (tile >= 16 && tile <= 256) ? tile : 64;
       Diag.info("Infer", "开始 " + model + " " + scale + "x tile=" + ncnnTile);
@@ -770,7 +783,18 @@ public class MainActivity extends Activity {
           if (br != null) br.close();
           br = new BufferedReader(new InputStreamReader(proc.getInputStream()));
           String line;
-          while ((line = br.readLine()) != null) {
+          /* 取消时子进程被 destroy，stdout 管道随之关闭，阻塞中的 readLine
+             会抛 InterruptedIOException（read interrupted by close() on
+             another thread）。这是取消的正常结果，不是故障：取消标志已置就
+             安静退出循环，别让它冒到外层 catch 里记成异常。 */
+          while (true) {
+            try {
+              line = br.readLine();
+            } catch (java.io.IOException ie) {
+              if (ncnnCancelled) line = null;
+              else throw ie;
+            }
+            if (line == null) break;
             int pct = -1;
             int ti = line.indexOf("TILE ");
             if (ti >= 0 && total > 0) {              tiles++;
@@ -828,14 +852,20 @@ public class MainActivity extends Activity {
         ncnnResultJson = o.toString();
         if (o.optBoolean("ok", false)) {
           Diag.info("Infer", "完成 " + model + " " + scale + "x");
+        } else if (ncnnCancelled) {
+          Diag.info("Infer", "已取消 " + model + " " + scale + "x");
         } else {
           Diag.error("Infer", "失败 " + model + " " + scale + "x: "
               + o.optString("error", "?"), null);
         }
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } catch (Throwable e) {
-        Diag.error("Infer", (ncnnCancelled ? "已取消 " : "异常 ")
-            + model + " " + scale + "x: " + e.getMessage(), e);
+        /* 取消触发的 IO 中断不算故障，记一行 INFO 就够，不打堆栈 */
+        if (ncnnCancelled) {
+          Diag.info("Infer", "已取消 " + model + " " + scale + "x");
+        } else {
+          Diag.error("Infer", "异常 " + model + " " + scale + "x: " + e.getMessage(), e);
+        }
         try {
           JSONObject o = new JSONObject();
           o.put("ok", false);
@@ -850,6 +880,7 @@ public class MainActivity extends Activity {
         ncnnPush("window.__wowNcnnDone&&window.__wowNcnnDone()");
       } finally {
         ncnnProc = null;
+        ncnnRunning = false;
         if (inFile != null) inFile.delete();
         if (outFile != null) outFile.delete();
         File d2 = (inFile != null) ? inFile.getParentFile() : null;
