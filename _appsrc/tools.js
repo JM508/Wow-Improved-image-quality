@@ -132,6 +132,7 @@
       d.shown = Math.max(goal, d.shown - (d.shown - goal) * 0.3);
     }
     paintProg(d.shown);
+    notifyShown(d.shown);
     if (d.shown < 99.5 || Math.abs(d.shown - d.target) > 0.5) {
       d.raf = requestAnimationFrame(progLoop);
     } else {
@@ -144,6 +145,7 @@
     if (!show) {
       if (prog.raf) cancelAnimationFrame(prog.raf);
       prog.raf = 0; prog.shown = 0; prog.target = 0; prog.t0 = 0; prog.last = 0;
+      lastShownPct = -2;
       paintProg(0);
       return;
     }
@@ -212,6 +214,7 @@
   /* 通知栏进度（安卓版，设置里可关）：节流到最多 1 秒一次，
      百分比为 -1 时表示「收掉通知」。没有原生接口的环境直接忽略。 */
   var lastNotify = 0;
+  var lastShownPct = -2;
   function notify(pct) {
     if (window.WowNative && typeof window.WowNative.notifyProgress === "function") {
       var t = Date.now();
@@ -223,6 +226,15 @@
     if (window.__wowNotify && typeof window.__wowNotify === "function") {
       try { window.__wowNotify(pct); } catch (e) {}
     }
+  }
+  /* 通知栏推的是环上正在显示的数字，不是原生回报的原始进度。
+     原来直接推原生值：ncnn 只吐 1%、2%，wasm 那条还少算了前面 22% 的
+     预处理权重，于是通知栏 2%、环上已经爬到 30%，两边对不上。 */
+  function notifyShown(p) {
+    var v = Math.max(0, Math.min(100, Math.round(p)));
+    if (v === lastShownPct) return;
+    lastShownPct = v;
+    notify(v);
   }
   function humanSize(bytes) {
     if (bytes >= 1048576) return (Math.round(bytes / 104857.6) / 10) + " MB";
@@ -616,7 +628,6 @@
             state.progress = p;
             progress(p, true);
             say("");
-            notify(p);
           };
           window.__wowNcnnDone = function () {
             var r = null;
@@ -764,7 +775,6 @@
             state.progress = p;
             progress(PRE_PCT + p * (100 - PRE_PCT) / 100, true);
             say("");
-            notify(p);
           }
         });
       })
