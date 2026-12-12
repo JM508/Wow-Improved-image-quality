@@ -1978,8 +1978,8 @@ public class MainActivity extends Activity {
             Diag.info("Update", "开始下载 v" + expectCode + "，预期 " + size + "B");
             clearDir(dir);
             out = target;
-            /* 四条下载地址依次试：先按测速排序，没测速结果就退回
-               镜像 → 主站 → GitHub Release → GitHub 代理。每条失败都清掉半截包再试下一条，
+            /* 三条下载地址依次试：先按测速排序，没测速结果就退回
+               镜像 → GitHub Release → 代理加速。每条失败都清掉半截包再试下一条，
                全失败才把最后一个异常抛出去。测速只影响先后顺序，不删线路。 */
             ArrayList<String> sources = rankedSources(expectCode, url, ghUrl);
             long got = -1;
@@ -2042,20 +2042,18 @@ public class MainActivity extends Activity {
 
   /* 检查更新：网络 / 校验 / 安装 */
 
-  /* 并发测速四条下载线路（镜像 / 主站 / GitHub / GitHub 代理）：各取开头一小段，按吞吐排顺序。
+  /* 并发测速三条下载线路（镜像 / GitHub / GitHub 代理）：各取开头一小段，按吞吐排顺序。
      结果缓存给 downloadUpdate 用（只在同一版本号内有效），同时 emit("speed")
      把每条线路的情况回给页面。测速失败不挡下载：没有结果就退回清单原顺序。 */
   private void probeSources(String url, String ghUrl, int expectCode) {
     final String mirror = url;
-    final String main = altUrl(url);
     final String gh = (ghUrl == null || ghUrl.trim().isEmpty()) ? null : ghUrl.trim();
 
     final ArrayList<String> urls = new ArrayList<String>();
     final ArrayList<String> keys = new ArrayList<String>();
     if (mirror != null && !mirror.trim().isEmpty()) { urls.add(mirror); keys.add("mirror"); }
-    if (main != null && !main.equals(mirror)) { urls.add(main); keys.add("main"); }
     if (gh != null) { urls.add(gh); keys.add("github"); }
-    /* 第 4 条：GitHub 代理加速。同一份 Release 资产换个入口，几个前缀同名同线。 */
+    /* GitHub 代理加速：同一份 Release 资产换个入口，几个前缀同名同线。 */
     if (gh != null) {
       for (String p : GH_PROXIES) {
         String px = p + gh;
@@ -2176,12 +2174,10 @@ public class MainActivity extends Activity {
   }
 
   /* 下载线路顺序：优先用本次版本测速排好的结果；版本对不上或没测过，
-     就退回清单原顺序（镜像 → 主站 → GitHub Release）。 */
+     就退回清单原顺序（镜像 → GitHub Release → 代理加速）。 */
   private ArrayList<String> rankedSources(int expectCode, String url, String ghUrl) {
     ArrayList<String> fallback = new ArrayList<String>();
     if (url != null && !url.trim().isEmpty()) fallback.add(url);
-    String alt = altUrl(url);
-    if (alt != null && !alt.equals(url) && !fallback.contains(alt)) fallback.add(alt);
     if (ghUrl != null && !ghUrl.trim().isEmpty() && !fallback.contains(ghUrl.trim())) {
       fallback.add(ghUrl.trim());
       for (String p : GH_PROXIES) {
@@ -2276,19 +2272,6 @@ public class MainActivity extends Activity {
         throw new IOException("下载地址无效");
       }
     }
-  }
-
-  /* 清单里写的是镜像地址；镜像下不动就换主站同路径（去掉 sharecode）。
-     清单万一只给了相对路径（/dl/xxx.apk），也按主站拼一个兜底。 */
-  private static String altUrl(String raw) {
-    if (raw == null) return null;
-    String s = raw.trim();
-    if (s.startsWith(MIRROR_BASE)) {
-      String out = MAIN_BASE + s.substring(MIRROR_BASE.length());
-      return out.replace("?sharecode=" + SHARE_CODE, "").replace("&sharecode=" + SHARE_CODE, "");
-    }
-    if (s.startsWith("/")) return MAIN_BASE + s;
-    return null;
   }
 
   private long download(URL u, File out, long expect) throws IOException {
