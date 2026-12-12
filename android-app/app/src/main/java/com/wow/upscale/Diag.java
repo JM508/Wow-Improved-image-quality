@@ -63,7 +63,7 @@ public final class Diag {
   private static final String PREV_FILE = "diag_prev.log";
   private static final long MAX_FILE_BYTES = 128 * 1024L;
 
-  private static final String REPO_URL = "https://github.com/JM508/Wow-Improved-image-quality";
+  private static final String REPO_URL = "https://github.com/JM508/Improvedimagequality";
   private static final String PREF = "wow_settings";
   private static final String K_AUTO = "auto_check_update";
   private static final String K_CLEAN_APK = "auto_clean_apk";

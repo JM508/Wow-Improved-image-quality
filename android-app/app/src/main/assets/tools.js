@@ -83,7 +83,8 @@
     lastTiles: 0,
     lastSize: "",
     lastModel: "",
-    cancelled: false   // 本轮是否被用户取消（原生与 wasm 共用）
+    cancelled: false,  // 本轮是否被用户取消（原生与 wasm 共用）
+    pickSeq: 0         // 选图序号：连续选图时，先解码完的旧图不能覆盖后选的
   };
 
   function say(text) { if (statusEl) statusEl.textContent = text; }
@@ -398,6 +399,9 @@
 
   /* ── 释放 ─────────────────────────────────────────────── */
   function freeBitmap() {
+    /* 序号自增：在途的 createImageBitmap 结果就此作废。否则用户连点两次，
+       先解码完的那张会盖掉后选的，出现「预览是 B、尺寸和要算的是 A」 */
+    state.pickSeq++;
     if (state.bitmap) { try { state.bitmap.close(); } catch (e) {} state.bitmap = null; }
   }
   function freeCanvas() {
@@ -489,7 +493,10 @@
 
     /* 不再按尺寸拒绝：原图多大就按多大算。超大图会在解码或计算阶段失败，
        失败信息照常显示在状态行，不会静默卡住。 */
+    var seq = state.pickSeq;
     createImageBitmap(file).then(function (bmp) {
+      /* 期间又选了一张：这张是旧的，直接还回去，别覆盖新的预览与尺寸 */
+      if (seq !== state.pickSeq) { try { bmp.close(); } catch (e) {} return; }
       /* 超大图内存保护：长边超过阈值时先问一句，避免直接 OOM 崩溃 */
       var p = perfCfg();
       var maxSide = Math.max(bmp.width, bmp.height);

@@ -190,6 +190,8 @@ public class MainActivity extends Activity {
 
   private WebView web;
   private WebViewAssetLoader loader;
+  /* 桥实例留一份：清缓存时要先问它有没有推理正在跑（见 wipeCacheDirs） */
+  private Bridge bridge;
   /* 「锁屏后保持画质提升」用的两个锁：CPU 不睡、WiFi 不降速。
      屏幕点亮时也能开着，代价是多耗一点电，设置里由用户自己决定。 */
   private PowerManager.WakeLock wakeLock;
@@ -375,7 +377,8 @@ public class MainActivity extends Activity {
       }
     });
 
-    web.addJavascriptInterface(new Bridge(), "WowNative");
+    bridge = new Bridge();
+    web.addJavascriptInterface(bridge, "WowNative");
 
     /* 根布局只做两件事：铺底色、按系统栏内边距让出安全区 */
     root = new FrameLayout(this);
@@ -1450,7 +1453,11 @@ public class MainActivity extends Activity {
     private void cancelNotif() {
       try {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null) nm.cancel(NID_PROGRESS);
+        /* 进度与完成两条一起收：关掉开关后，通知栏不该还留着「画质提升完成」 */
+        if (nm != null) {
+          nm.cancel(NID_PROGRESS);
+          nm.cancel(NID_DONE);
+        }
       } catch (Throwable ignore) {
       }
     }
@@ -2478,8 +2485,14 @@ public class MainActivity extends Activity {
   }
 
   private void wipeCacheDirs() {
-    /* cache/update 里可能躺着已经下好、还没交给安装器的包，清缓存不能顺手删掉 */
-    deleteChildrenExcept(getCacheDir(), "update");
+    /* cache/update 里可能躺着已经下好、还没交给安装器的包，清缓存不能顺手删掉。
+       cache/ncnn 是正在跑的那一轮的输入/中间/结果文件：子进程写的是已经被 unlink
+       的 inode，收尾时 out.png 找不到，这一轮就被判成失败。推理在跑时一并跳过。 */
+    if (bridge != null && bridge.ncnnRunning) {
+      deleteChildrenExcept(getCacheDir(), "update", "ncnn");
+    } else {
+      deleteChildrenExcept(getCacheDir(), "update");
+    }
     File ext = getExternalCacheDir();
     if (ext != null) deleteChildrenExcept(ext, "update");
     File aw = new File(getApplicationInfo().dataDir, "app_webview");
@@ -2509,12 +2522,16 @@ public class MainActivity extends Activity {
     for (File k : kids) deleteTree(k);
   }
 
-  /* 同名子项跳过，其余照删 */
-  private static void deleteChildrenExcept(File dir, String keep) {
+  /* 同名子项跳过，其余照删（可同时保住多个子目录） */
+  private static void deleteChildrenExcept(File dir, String... keep) {
     File[] kids = dir == null ? null : dir.listFiles();
     if (kids == null) return;
     for (File k : kids) {
-      if (keep != null && keep.equals(k.getName())) continue;
+      boolean skip = false;
+      for (String n : keep) {
+        if (n != null && n.equals(k.getName())) { skip = true; break; }
+      }
+      if (skip) continue;
       deleteTree(k);
     }
   }
