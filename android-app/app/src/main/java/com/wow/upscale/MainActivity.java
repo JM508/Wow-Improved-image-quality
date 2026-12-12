@@ -115,7 +115,8 @@ import java.util.concurrent.TimeUnit;
  */
 public class MainActivity extends Activity {
 
-  private static final String HOST = "https://appassets.androidplatform.net";
+  private static final String HOST_AUTHORITY = "appassets.androidplatform.net";
+  private static final String HOST = "https://" + HOST_AUTHORITY;
   private static final int REQ_PICK = 1001;
   private static final int REQ_DIR = 1002;
   private static final int REQ_NOTIF = 1003;
@@ -182,6 +183,8 @@ public class MainActivity extends Activity {
   private ValueCallback<Uri[]> filePathCallback;
   /* 页面控制台日志的记账，每次启动最多收 60 条 */
   private int consoleLogs;
+  /* 渲染进程被回收后只重建一次，避免崩溃循环把 Activity 反复拉起 */
+  private boolean webviewRebuilt;
 
   @SuppressLint("SetJavaScriptEnabled")
   @Override
@@ -247,6 +250,26 @@ public class MainActivity extends Activity {
         return loader.shouldInterceptRequest(req.getUrl());
       }
 
+      /* 页面只该停在自带的 assets 域。JS 桥是全量注入的，一旦导航到外站，
+         那边就能直接调到本地文件与安装接口；这里把导航拦在门口。 */
+      @Override
+      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+        Uri u = (req == null) ? null : req.getUrl();
+        if (u == null) return true;
+        if (HOST_AUTHORITY.equalsIgnoreCase(u.getHost())) return false;
+        String scheme = u.getScheme();
+        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+          try {
+            Intent i = new Intent(Intent.ACTION_VIEW, u);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+          } catch (Exception e) {
+            Diag.warn("WebView", "外链打不开：" + u, null);
+          }
+        }
+        return true;
+      }
+
       @Override
       public void onPageFinished(WebView view, String url) {
         hookDownload(view);
@@ -258,7 +281,18 @@ public class MainActivity extends Activity {
         Diag.error("WebView", "渲染进程退出 didCrash="
             + (detail == null ? "?" : detail.didCrash())
             + " exitStatus=" + (detail == null ? "?" : detail.rendererPriorityAtExit()), null);
-        return false;
+        /* 返回 false 会让整个应用跟着退出。这里重建 Activity 换一份全新 WebView，
+           设置项存在 SharedPreferences 里不会丢，页面回到首页。 */
+        if (!webviewRebuilt) {
+          webviewRebuilt = true;
+          runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+              try { recreate(); } catch (Throwable ignore) {}
+            }
+          });
+        }
+        return true;
       }
     });
 

@@ -1744,6 +1744,8 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     }
     /* 弹窗开着时，返回键先关弹窗 */
     if (dlg && !dlg.hidden) { dlgPushed = false; hideDlg(false); return; }
+    /* 历史大图占一层历史，返回键先收起大图，底下的设置页留在原位 */
+    if (viewBox && !viewBox.hidden) { closeView(false); return; }
     if (layer.hidden || !steps.length) return;
     steps.pop();
     var top = steps[steps.length - 1];
@@ -2765,6 +2767,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   var viewImg = document.getElementById("tol-view-img");
   var viewMeta = document.getElementById("tol-view-meta");
   var viewId = "";
+  var viewPushed = false;
   var picking = false;
   var picked = Object.create(null);
   var histList = [];
@@ -2883,27 +2886,42 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
         viewMeta.appendChild(sp);
       }
     }
+    if (!viewPushed) {
+      try { history.pushState({ wowView: 1 }, ""); viewPushed = true; } catch (e) {}
+    }
     if (viewBox) viewBox.hidden = false;
     document.body.style.overflow = "hidden";
   }
 
-  function closeView() {
+  /* consume 为真时一并吃掉自己压的那层历史：
+     点关闭按钮 / 点遮罩走 history.back()，返回键触发的 popstate 则不再动历史。 */
+  function closeView(consume) {
+    var wasPushed = viewPushed;
+    viewPushed = false;
     if (viewBox) viewBox.hidden = true;
     if (viewImg) viewImg.removeAttribute("src");
     viewId = "";
     document.body.style.overflow = "";
+    if (consume && wasPushed) {
+      skipPop++;
+      try { history.back(); } catch (e) { skipPop--; }
+    }
   }
 
   if (viewBox) {
-    document.getElementById("tol-view-x").addEventListener("click", closeView);
+    document.getElementById("tol-view-x").addEventListener("click", function () { closeView(true); });
     viewBox.addEventListener("click", function (e) {
-      if (e.target === viewBox) closeView();
+      if (e.target === viewBox) closeView(true);
     });
     document.getElementById("tol-view-save").addEventListener("click", function () {
       if (!viewId || !viewImg) return;
+      /* 历史项可能是 webp，后缀要跟着实际格式走，存出来才是能打开的图 */
+      var comma = viewImg.src.indexOf(",");
+      var head = comma >= 0 ? viewImg.src.slice(0, comma) : "";
+      var ext = head.indexOf("image/webp") >= 0 ? "webp" : "png";
       /* 两个实参，不能走 native() 那个只带一个参数的包装 */
       try {
-        window.WowNative.saveDataUrl(viewImg.src, "wow-history-" + viewId + ".png");
+        window.WowNative.saveDataUrl(viewImg.src, "wow-history-" + viewId + "." + ext);
       } catch (e) {}
     });
   }
