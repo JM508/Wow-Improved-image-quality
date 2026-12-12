@@ -2022,7 +2022,9 @@ const SETTINGS_JS = `
     if (!ev || !ev.type) return;
     var d = ev.data || {};
     if (ev.type === "check") {
-      var auto = autoChecking;
+      /* 来源优先用原生回传的 d.auto；老版本原生没有这个字段时才回退页面标志。
+         启动自动检查且无新版时保持静默，只更新行内文字，不弹 toast。 */
+      var auto = (typeof d.auto === "boolean") ? d.auto : autoChecking;
       autoChecking = false;
       if (!d.hasUpdate) {
         resetUp();
@@ -2068,7 +2070,7 @@ const SETTINGS_JS = `
       return;
     }
     if (ev.type === "error") {
-      var quiet = autoChecking;
+      var quiet = (typeof d.auto === "boolean") ? d.auto : autoChecking;
       autoChecking = false;
       up.phase = "failed"; up.where = d.where || ""; up.msg = d.message || "";
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
@@ -2146,7 +2148,8 @@ const SETTINGS_JS = `
       autoChecking = false;
       if (upVal) upVal.textContent = tr("update_checking");
       try {
-        window.WowNative.checkUpdate();
+        /* 显式传 false：来源跟着请求走，回传时带回，不靠页面标志猜 */
+        window.WowNative.checkUpdate(false);
       } catch (e) {
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
         toast(tr("update_check_fail"));
@@ -2488,7 +2491,7 @@ const SETTINGS_JS = `
     autoChecking = true;
     setTimeout(function () {
       try {
-        window.WowNative.checkUpdate();
+        window.WowNative.checkUpdate(true);
       } catch (e) {
         autoChecking = false;
       }

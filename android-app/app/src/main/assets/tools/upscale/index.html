@@ -244,7 +244,9 @@ body {
 }
 .tool-model input { position: absolute; opacity: 0; pointer-events: none; }
 .tool-model.is-on { border-color: var(--accent, #4f8cff); background: var(--accent-soft, rgba(79, 140, 255, 0.1)); }
-.tool-model:focus-within { outline: 2px solid var(--accent, #4f8cff); outline-offset: 2px; }
+/* 只在键盘导航时给焦点圈；触摸点选后 radio 会留焦点，用 focus-within
+   会和选中态蓝边叠成「框中框」，这里改用 focus-visible 避开 */
+.tool-model:has(input:focus-visible) { outline: 2px solid var(--accent, #4f8cff); outline-offset: 2px; }
 .tool-model-n { font-size: 14px; font-weight: 700; }
 .tool-model-d { font-size: 12px; line-height: 1.45; color: var(--secondary, #888); }
 
@@ -2540,7 +2542,9 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     if (!ev || !ev.type) return;
     var d = ev.data || {};
     if (ev.type === "check") {
-      var auto = autoChecking;
+      /* 来源优先用原生回传的 d.auto；老版本原生没有这个字段时才回退页面标志。
+         启动自动检查且无新版时保持静默，只更新行内文字，不弹 toast。 */
+      var auto = (typeof d.auto === "boolean") ? d.auto : autoChecking;
       autoChecking = false;
       if (!d.hasUpdate) {
         resetUp();
@@ -2586,7 +2590,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
       return;
     }
     if (ev.type === "error") {
-      var quiet = autoChecking;
+      var quiet = (typeof d.auto === "boolean") ? d.auto : autoChecking;
       autoChecking = false;
       up.phase = "failed"; up.where = d.where || ""; up.msg = d.message || "";
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
@@ -2664,7 +2668,8 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
       autoChecking = false;
       if (upVal) upVal.textContent = tr("update_checking");
       try {
-        window.WowNative.checkUpdate();
+        /* 显式传 false：来源跟着请求走，回传时带回，不靠页面标志猜 */
+        window.WowNative.checkUpdate(false);
       } catch (e) {
         if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";
         toast(tr("update_check_fail"));
@@ -3006,7 +3011,7 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
     autoChecking = true;
     setTimeout(function () {
       try {
-        window.WowNative.checkUpdate();
+        window.WowNative.checkUpdate(true);
       } catch (e) {
         autoChecking = false;
       }

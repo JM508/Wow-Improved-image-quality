@@ -1857,6 +1857,14 @@ public class MainActivity extends Activity {
     /* 拉清单比版本号；结果统一走 window.__wowUpdate(type, data) 回页面 */
     @JavascriptInterface
     public void checkUpdate() {
+      checkUpdate(false);
+    }
+
+    /* 页面把来源（启动自动 / 手动点击）传进来，回传时原样带回。
+       前端据此决定是否提示「已是最新」——来源跟着请求走，不会因页面里的
+       可变标志被别的事件提前清掉而误判。无参版本留给旧页面调用。 */
+    @JavascriptInterface
+    public void checkUpdate(final boolean auto) {
       /* 快速双击会起两个网络线程、两次 emit("check")；拿不到标志就直接丢掉。
          拿到的一方在 finally 里释放，失败路径也不会把标志永久卡住。 */
       if (!updateChecking.compareAndSet(false, true)) {
@@ -1872,6 +1880,7 @@ public class MainActivity extends Activity {
             int remote = m.optInt("versionCode", 0);
             int local = localVersionCode();
             JSONObject d = new JSONObject();
+            d.put("auto", auto);
             d.put("hasUpdate", remote > local);
             d.put("versionName", m.optString("versionName", ""));
             d.put("versionCode", remote);
@@ -1887,7 +1896,9 @@ public class MainActivity extends Activity {
             emit("check", d);
           } catch (Exception e) {
             Diag.error("Update", "检查更新失败: " + e.getMessage(), e);
-            emit("error", errOf("check", e));
+            JSONObject ed = errOf("check", e);
+            try { ed.put("auto", auto); } catch (Exception ignore) {}
+            emit("error", ed);
           } finally {
             updateChecking.set(false);
           }
