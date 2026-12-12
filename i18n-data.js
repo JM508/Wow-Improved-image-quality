@@ -13,6 +13,9 @@ const I18N = {
     save_img: "保存图片",
 
     settings: "设置",
+    grp_general: "通用与任务",
+    grp_perf: "性能与存储",
+    grp_about: "关于与支持",
     appearance: "外观",
     theme_appearance: "主题与外观",
     theme_appearance_s: "主题色、动态色彩与深色模式",
@@ -172,6 +175,9 @@ const I18N = {
     save_img: "儲存圖片",
 
     settings: "設定",
+    grp_general: "一般設定與任務",
+    grp_perf: "效能與儲存",
+    grp_about: "關於與支援",
     appearance: "外觀",
     theme_appearance: "主題與外觀",
     theme_appearance_s: "主題色、動態色彩與深色模式",
@@ -330,6 +336,9 @@ const I18N = {
     save_img: "Save image",
 
     settings: "Settings",
+    grp_general: "General & Tasks",
+    grp_perf: "Performance & Storage",
+    grp_about: "About & Support",
     appearance: "Appearance",
     theme_appearance: "Theme & appearance",
     theme_appearance_s: "Accent color, dynamic color and dark mode",
@@ -488,6 +497,9 @@ const I18N = {
     save_img: "画像を保存",
 
     settings: "設定",
+    grp_general: "一般・タスク",
+    grp_perf: "パフォーマンスとストレージ",
+    grp_about: "概要とサポート",
     appearance: "外観",
     theme_appearance: "テーマと外観",
     theme_appearance_s: "アクセントカラー、ダイナミックカラー、ダークモード",
@@ -646,6 +658,9 @@ const I18N = {
     save_img: "Guardar imagen",
 
     settings: "Ajustes",
+    grp_general: "General y tareas",
+    grp_perf: "Rendimiento y almacenamiento",
+    grp_about: "Acerca de y soporte",
     appearance: "Apariencia",
     theme_appearance: "Tema y apariencia",
     theme_appearance_s: "Color de acento, color dinámico y modo oscuro",
@@ -804,6 +819,9 @@ const I18N = {
     save_img: "इमेज़ सहेजें",
 
     settings: "सेटिंग्स",
+    grp_general: "सामान्य और कार्य",
+    grp_perf: "प्रदर्शन और भंडारण",
+    grp_about: "परिचय और सहायता",
     appearance: "रूप",
     theme_appearance: "थीम और रूप",
     theme_appearance_s: "एक्सेंट रंग, डायनामिक रंग और डार्क मोड",

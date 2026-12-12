@@ -183,8 +183,13 @@ public class MainActivity extends Activity {
   private ValueCallback<Uri[]> filePathCallback;
   /* 页面控制台日志的记账，每次启动最多收 60 条 */
   private int consoleLogs;
-  /* 渲染进程被回收后只重建一次，避免崩溃循环把 Activity 反复拉起 */
-  private boolean webviewRebuilt;
+  /* 渲染进程回收后的重建节流。必须 static：recreate() 会造一个新 Activity，
+     实例字段随旧实例一起丢，拦不住连续崩溃。5 秒窗口既挡崩溃循环，
+     又让用户过一阵再遇到偶发崩溃时还能重建一次。 */
+  private static long lastRebuildMs;
+  /* 更新检查防重入：JS 侧有 phase 保护，原生桥本身也要挡住并发调用 */
+  private final java.util.concurrent.atomic.AtomicBoolean updateChecking =
+      new java.util.concurrent.atomic.AtomicBoolean(false);
 
   @SuppressLint("SetJavaScriptEnabled")
   @Override
@@ -282,9 +287,11 @@ public class MainActivity extends Activity {
             + (detail == null ? "?" : detail.didCrash())
             + " exitStatus=" + (detail == null ? "?" : detail.rendererPriorityAtExit()), null);
         /* 返回 false 会让整个应用跟着退出。这里重建 Activity 换一份全新 WebView，
-           设置项存在 SharedPreferences 里不会丢，页面回到首页。 */
-        if (!webviewRebuilt) {
-          webviewRebuilt = true;
+           设置项存在 SharedPreferences 里不会丢，页面回到首页。节流标记用 static
+           时间戳，recreate 造的新实例也能读到；5 秒内不再重建，挡住崩溃循环。 */
+        long now = System.currentTimeMillis();
+        if (now - lastRebuildMs > 5000) {
+          lastRebuildMs = now;
           runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -1850,6 +1857,12 @@ public class MainActivity extends Activity {
     /* 拉清单比版本号；结果统一走 window.__wowUpdate(type, data) 回页面 */
     @JavascriptInterface
     public void checkUpdate() {
+      /* 快速双击会起两个网络线程、两次 emit("check")；拿不到标志就直接丢掉。
+         拿到的一方在 finally 里释放，失败路径也不会把标志永久卡住。 */
+      if (!updateChecking.compareAndSet(false, true)) {
+        Diag.warn("Update", "已有检查在进行，忽略重复调用", null);
+        return;
+      }
       new Thread(new Runnable() {
         @Override
         public void run() {
@@ -1875,6 +1888,8 @@ public class MainActivity extends Activity {
           } catch (Exception e) {
             Diag.error("Update", "检查更新失败: " + e.getMessage(), e);
             emit("error", errOf("check", e));
+          } finally {
+            updateChecking.set(false);
           }
         }
       }).start();
