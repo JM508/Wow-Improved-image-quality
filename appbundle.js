@@ -2094,8 +2094,9 @@ const SETTINGS_JS = `
     if (upVal) upVal.textContent = "0%";
     renderDlg();
     try {
-      /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装 */
-      window.WowNative.downloadUpdate(d.url || "", d.sha256 || "", d.size || 0, d.versionCode || 0);
+      /* 第 4 个参数是目标版本号：原生侧会核对包里的 versionCode，不对就不装。
+         第 5 个是 GitHub Release 下载兜底，前两条线路都下不动时用。 */
+      window.WowNative.downloadUpdate(d.url || "", d.sha256 || "", d.size || 0, d.versionCode || 0, d.ghUrl || "");
     } catch (e) {
       up.phase = "failed"; up.where = "download"; up.msg = "nocall";
       if (upVal) upVal.textContent = appVer ? "v" + appVer : "—";

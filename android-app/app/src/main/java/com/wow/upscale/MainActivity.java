@@ -155,6 +155,10 @@ public class MainActivity extends Activity {
   private static final String MAIN_BASE = "https://wow-d9s.pages.dev";
   private static final String UPDATE_MANIFEST = MIRROR_BASE + "/dl/upscale.json?sharecode=" + SHARE_CODE;
   private static final String UPDATE_MANIFEST_ALT = MAIN_BASE + "/dl/upscale.json";
+  /* 第三备：GitHub 上的站点仓库原始清单。镜像和主站都连不上时用，
+     内容跟站点清单一致，里面同样带着 ghUrl，读它也能拿到 Release 下载地址。 */
+  private static final String UPDATE_MANIFEST_GH =
+      "https://raw.githubusercontent.com/JM508/wow/main/static/dl/upscale.json";
   /* 清单 20 秒够用，移动网络下 DNS 和握手会抖。下载放到 60 秒，免得慢速时
      读超时把连接掐了 */
   private static final int NET_TIMEOUT_MS = 20000;
@@ -1887,6 +1891,8 @@ public class MainActivity extends Activity {
             d.put("size", m.optLong("size", 0));
             d.put("sha256", m.optString("sha256", ""));
             d.put("url", m.optString("url", ""));
+            /* GitHub Release 的 APK 地址，两个镜像源都下不动时的第三备 */
+            d.put("ghUrl", m.optString("ghUrl", ""));
             d.put("notes", m.optString("notes", ""));
             d.put("currentName", localVersionName());
             d.put("currentCode", local);
@@ -1911,7 +1917,7 @@ public class MainActivity extends Activity {
        （曾出现「提示 1.8 装完却是 1.5」，多半就是固定文件名 + 安装器复用旧文件） */
     @JavascriptInterface
     public void downloadUpdate(final String url, final String sha256, final long size,
-                               final int expectCode) {
+                               final int expectCode, final String ghUrl) {
       new Thread(new Runnable() {
         @Override
         public void run() {
@@ -1943,15 +1949,27 @@ public class MainActivity extends Activity {
             Diag.info("Update", "开始下载 v" + expectCode + "，预期 " + size + "B");
             clearDir(dir);
             out = target;
-            long got;
-            try {
-              got = download(resolveUrl(url), out, size);
-            } catch (Exception first) {
-              /* 镜像下不动就换主站的同一路径重试一次（去掉分享码参数） */
-              String alt = altUrl(url);
-              if (alt == null || alt.equals(url)) throw first;
-              got = download(resolveUrl(alt), out, size);
+            /* 三条下载地址依次试：镜像 → 主站 → GitHub Release。
+               每条失败都清掉半截包再试下一条，全失败才把最后一个异常抛出去。 */
+            String alt = altUrl(url);
+            ArrayList<String> sources = new ArrayList<String>();
+            sources.add(url);
+            if (alt != null && !alt.equals(url)) sources.add(alt);
+            if (ghUrl != null && !ghUrl.trim().isEmpty()) sources.add(ghUrl.trim());
+            long got = -1;
+            Exception last = null;
+            for (String u : sources) {
+              try {
+                got = download(resolveUrl(u), out, size);
+                Diag.info("Update", "下载成功，来源: " + u);
+                break;
+              } catch (Exception e) {
+                last = e;
+                Diag.warn("Update", "下载源失败，换下一个: " + u + " -> " + e.getMessage(), null);
+                if (out.exists() && !out.delete()) Diag.warn("Update", "半截包删除失败", null);
+              }
             }
+            if (got < 0) throw (last != null) ? last : new IOException("没有可用的下载地址");
             String actual = sha256Of(out);
             if (sha256 != null && sha256.length() >= 32
                 && !sha256.equalsIgnoreCase(actual)) {
@@ -2027,13 +2045,20 @@ public class MainActivity extends Activity {
   }
 
   private JSONObject fetchJson(String url) throws Exception {
-    try {
-      return fetchJsonOnce(url);
-    } catch (Exception first) {
-      /* 镜像挂了 / 分享码变了就退回主站，别让界面只报一句网络错误就收场 */
-      if (url == null || !url.startsWith(MIRROR_BASE)) throw first;
-      return fetchJsonOnce(UPDATE_MANIFEST_ALT);
+    Exception last = null;
+    /* 三条清单源依次试：镜像 → 主站 → GitHub raw。任何一条读到就用，
+       全挂了才把最后一个异常抛给界面。 */
+    String[] sources = { url, UPDATE_MANIFEST_ALT, UPDATE_MANIFEST_GH };
+    for (String u : sources) {
+      if (u == null || u.trim().isEmpty()) continue;
+      try {
+        return fetchJsonOnce(u);
+      } catch (Exception e) {
+        last = e;
+        Diag.warn("Update", "清单源失败，换下一个: " + u + " -> " + e.getMessage(), null);
+      }
     }
+    throw (last != null) ? last : new IOException("没有可用的更新清单源");
   }
 
   private JSONObject fetchJsonOnce(String url) throws Exception {
