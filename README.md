@@ -1,10 +1,10 @@
-#画质提升
+# 画质提升 简体中文 | [English](README_EN.md)
 
 挑一张图，画质放大两倍。整个推理过程在手机本地跑完，图不上传，飞行模式也能用。
 
 模型是 Real-CUGAN 和 Real-ESRGAN：前者对插画、二次元的线条更友好，后者偏实拍和动画。安卓版优先用 ncnn + Vulkan 走 GPU，GPU 关掉或者机器不支持，就退回 onnxruntime-web。
 
-- 下载：<https://github.com/JM508/Wow-Improved-image-quality/releases>
+- 下载：<https://github.com/JM508/Improvedimagequality/releases>
 - 网页版：<https://wow-d9s.pages.dev/tools/upscale/>
 - 工具列表：<https://wow-d9s.pages.dev/tools/>
 
