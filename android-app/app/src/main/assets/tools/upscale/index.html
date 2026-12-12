@@ -777,13 +777,15 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   margin: 0; font-size: 14px; line-height: 1.55;
   color: var(--secondary, #8e8e93); text-align: center;
 }
-/* 更新日志：独立卡片，跟正文分开。长日志给个上限，弹窗不能顶到屏幕顶端 */
+/* 更新日志：独立卡片，跟正文分开。长日志给个上限，弹窗不能顶到屏幕顶端。
+   高度按「弹窗再高 1/4、增量全给日志」定：42vh + 17vh = 59vh，
+   真实 2.05 正文能多显示一屏段落，仍留出标题/按钮的位置。 */
 .st-dlg-log {
   margin: 14px 0 0; padding: 12px 14px; text-align: left;
   background: var(--entry, #f5f5f7);
   border: 1px solid var(--border, #e5e5e7);
   border-radius: 14px;
-  max-height: 42vh; overflow-y: auto;
+  max-height: 59vh; overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
 .st-dlg-log-t {
