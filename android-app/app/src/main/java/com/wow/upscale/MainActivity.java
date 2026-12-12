@@ -148,18 +148,17 @@ public class MainActivity extends Activity {
   /* 动态色彩取不到时的兜底颜色，跟页面 CSS 里的 --accent 一致 */
   private static final String DEFAULT_ACCENT = "#0a84ff";
 
-  /* 更新清单和 APK 都在站点 /dl/ 下，主站和镜像各放一份。
-     主站 wow-d9s.pages.dev 在境外 CF 上，国内下 10MB 的包，20 秒才爬到 1%。
-     镜像域走国内节点，实测 3.3MB/s。所以清单默认从镜像拉，主站当后手。
-     镜像从 2026-11-15 起加了分享码门禁，连静态资源也要带 sharecode。
+  /* 更新清单只放站点 /dl/ 下这一份，镜像和 GitHub 各有一条出口。
+     镜像域走国内节点，实测 3.3MB/s，默认从它拉；镜像从 2026-11-15 起加了
+     分享码门禁，连静态资源也要带 sharecode。
+     不再经主站（wow-d9s.pages.dev）：那台在境外 CF 的共享域名上，国内时通时断，
+     超时只是白等一次；同一份清单放在站点仓库里，直连和代理各取一次更快也更稳。
      整个应用只有这一处联网。断网时别的都照旧，点检查更新只会提示检查失败。 */
   private static final String SHARE_CODE = "K5FOLVJHQR";
   private static final String MIRROR_BASE = "https://wow-blog.app.workbuddy.host";
-  private static final String MAIN_BASE = "https://wow-d9s.pages.dev";
   private static final String UPDATE_MANIFEST = MIRROR_BASE + "/dl/upscale.json?sharecode=" + SHARE_CODE;
-  private static final String UPDATE_MANIFEST_ALT = MAIN_BASE + "/dl/upscale.json";
-  /* 第三备：GitHub 上的站点仓库原始清单。镜像和主站都连不上时用，
-     内容跟站点清单一致，里面同样带着 ghUrl，读它也能拿到 Release 下载地址。 */
+  /* 后备两条：站点仓库里的同一份清单。内容跟镜像清单一致，里面同样带着 ghUrl，
+     读它也能拿到 Release 下载地址；直连被污染时换成代理前缀，取同一份文件。 */
   private static final String UPDATE_MANIFEST_GH =
       "https://raw.githubusercontent.com/JM508/wow/main/static/dl/upscale.json";
   /* 清单 20 秒够用，移动网络下 DNS 和握手会抖。下载放到 60 秒，免得慢速时
@@ -179,6 +178,9 @@ public class MainActivity extends Activity {
       "https://ghfast.top/",
       "https://ghproxy.net/"
   };
+
+  /* 清单的第三备：拿第一条代理前缀拼 raw 直链，和下载线路共用同一组前缀 */
+  private static final String UPDATE_MANIFEST_GH_PROXY = GH_PROXIES[0] + UPDATE_MANIFEST_GH;
 
   /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装。
      路径同时落 SharedPreferences：去开关页那段时间进程可能被系统回收，
@@ -2233,9 +2235,9 @@ public class MainActivity extends Activity {
 
   private JSONObject fetchJson(String url) throws Exception {
     Exception last = null;
-    /* 三条清单源依次试：镜像 → 主站 → GitHub raw。任何一条读到就用，
+    /* 三条清单源依次试：镜像 → raw 直连 → 代理上的 raw。任何一条读到就用，
        全挂了才把最后一个异常抛给界面。 */
-    String[] sources = { url, UPDATE_MANIFEST_ALT, UPDATE_MANIFEST_GH };
+    String[] sources = { url, UPDATE_MANIFEST_GH, UPDATE_MANIFEST_GH_PROXY };
     for (String u : sources) {
       if (u == null || u.trim().isEmpty()) continue;
       try {
