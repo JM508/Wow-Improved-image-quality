@@ -898,6 +898,18 @@ const SETTINGS_HTML = (aboutList) => `
                stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
                stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
         </button>
+        <button type="button" class="st-row st-lang-row" data-lang="es">
+          <span class="st-row-t">Español</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
+        <button type="button" class="st-row st-lang-row" data-lang="hi">
+          <span class="st-row-t">हिन्दी</span>
+          <svg class="st-lang-tick" viewBox="0 0 24 24" width="20" height="20" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 13l4 4L19 7"/></svg>
+        </button>
       </div>
     </div>
   </section>
@@ -1337,7 +1349,8 @@ const SETTINGS_JS = `
   /* 语言：偏好存本机，跟随系统时问原生拿系统语言。
      i18n 运行时在页面头部，window.__wowI18n 一定已就绪。 */
   var LANG_LABELS = {
-    follow: "跟随系统", "zh-CN": "简体中文", "zh-TW": "繁體中文", en: "English", ja: "日本語"
+    follow: "跟随系统", "zh-CN": "简体中文", "zh-TW": "繁體中文",
+    en: "English", ja: "日本語", es: "Español", hi: "हिन्दी"
   };
   function i18n() { return window.__wowI18n; }
   function renderLang() {
