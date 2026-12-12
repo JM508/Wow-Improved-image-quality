@@ -172,6 +172,14 @@ public class MainActivity extends Activity {
   private static final int PROBE_BYTES = 256 * 1024;
   private static final int PROBE_TIMEOUT_MS = 8000;
 
+  /* GitHub 代理加速前缀：直连 Release 资产在部分地区会被拦，走同一份资产的代理副本。
+     地址由清单里的 ghUrl 拼出，不额外占清单字段；几个前缀算同一条线路，页面只显示
+     一个名字，测速并发跑、取快的那个。下完照样过 sha256，代理改包会被校验拒掉。 */
+  private static final String[] GH_PROXIES = {
+      "https://ghfast.top/",
+      "https://ghproxy.net/"
+  };
+
   /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装。
      路径同时落 SharedPreferences：去开关页那段时间进程可能被系统回收，
      只存字段的话回来就断了，表现为「下载完没下文」。 */
@@ -1970,8 +1978,8 @@ public class MainActivity extends Activity {
             Diag.info("Update", "开始下载 v" + expectCode + "，预期 " + size + "B");
             clearDir(dir);
             out = target;
-            /* 三条下载地址依次试：先按测速排序，没测速结果就退回
-               镜像 → 主站 → GitHub Release。每条失败都清掉半截包再试下一条，
+            /* 四条下载地址依次试：先按测速排序，没测速结果就退回
+               镜像 → 主站 → GitHub Release → GitHub 代理。每条失败都清掉半截包再试下一条，
                全失败才把最后一个异常抛出去。测速只影响先后顺序，不删线路。 */
             ArrayList<String> sources = rankedSources(expectCode, url, ghUrl);
             long got = -1;
@@ -2034,7 +2042,7 @@ public class MainActivity extends Activity {
 
   /* 检查更新：网络 / 校验 / 安装 */
 
-  /* 并发测速三条下载线路：各取开头一小段，按吞吐排顺序。
+  /* 并发测速四条下载线路（镜像 / 主站 / GitHub / GitHub 代理）：各取开头一小段，按吞吐排顺序。
      结果缓存给 downloadUpdate 用（只在同一版本号内有效），同时 emit("speed")
      把每条线路的情况回给页面。测速失败不挡下载：没有结果就退回清单原顺序。 */
   private void probeSources(String url, String ghUrl, int expectCode) {
@@ -2047,6 +2055,13 @@ public class MainActivity extends Activity {
     if (mirror != null && !mirror.trim().isEmpty()) { urls.add(mirror); keys.add("mirror"); }
     if (main != null && !main.equals(mirror)) { urls.add(main); keys.add("main"); }
     if (gh != null) { urls.add(gh); keys.add("github"); }
+    /* 第 4 条：GitHub 代理加速。同一份 Release 资产换个入口，几个前缀同名同线。 */
+    if (gh != null) {
+      for (String p : GH_PROXIES) {
+        String px = p + gh;
+        if (!urls.contains(px)) { urls.add(px); keys.add("ghproxy"); }
+      }
+    }
     final int n = urls.size();
     if (n == 0) return;
 
@@ -2169,6 +2184,10 @@ public class MainActivity extends Activity {
     if (alt != null && !alt.equals(url) && !fallback.contains(alt)) fallback.add(alt);
     if (ghUrl != null && !ghUrl.trim().isEmpty() && !fallback.contains(ghUrl.trim())) {
       fallback.add(ghUrl.trim());
+      for (String p : GH_PROXIES) {
+        String px = p + ghUrl.trim();
+        if (!fallback.contains(px)) fallback.add(px);
+      }
     }
     if (rankedCode == expectCode && rankedSources != null && rankedSources.length > 0) {
       return new ArrayList<String>(Arrays.asList(rankedSources));

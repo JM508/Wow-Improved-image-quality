@@ -164,6 +164,7 @@ const I18N = {
     line_mirror: "镜像站",
     line_main: "主站",
     line_github: "GitHub",
+    line_ghproxy: "GitHub 加速",
     tone_desktop: "桌面版跟随系统配色",
     tone_low: "系统版本较低，暂不支持自动取色",
     clear_fail: "—"
@@ -331,6 +332,7 @@ const I18N = {
     line_mirror: "鏡像站",
     line_main: "主站",
     line_github: "GitHub",
+    line_ghproxy: "GitHub 加速",
     tone_desktop: "桌面版跟隨系統配色",
     tone_low: "系統版本較低，暫不支援自動取色",
     clear_fail: "—"
@@ -498,6 +500,7 @@ const I18N = {
     line_mirror: "Mirror",
     line_main: "Main site",
     line_github: "GitHub",
+    line_ghproxy: "GitHub proxy",
     tone_desktop: "Desktop follows the system colors",
     tone_low: "System version too low for automatic color picking",
     clear_fail: "—"
@@ -665,6 +668,7 @@ const I18N = {
     line_mirror: "ミラー",
     line_main: "メインサイト",
     line_github: "GitHub",
+    line_ghproxy: "GitHub 高速化",
     tone_desktop: "デスクトップはシステムの色に従います",
     tone_low: "OS バージョンが低く自動取得に対応していません",
     clear_fail: "—"
@@ -832,6 +836,7 @@ const I18N = {
     line_mirror: "Espejo",
     line_main: "Sitio principal",
     line_github: "GitHub",
+    line_ghproxy: "Proxy de GitHub",
     tone_desktop: "El escritorio sigue los colores del sistema",
     tone_low: "Versión del sistema demasiado antigua para la selección automática de colores",
     clear_fail: "—",
@@ -999,6 +1004,7 @@ const I18N = {
     line_mirror: "मिरर",
     line_main: "मुख्य साइट",
     line_github: "GitHub",
+    line_ghproxy: "GitHub प्रॉक्सी",
     tone_desktop: "डेस्कटॉप सिस्टम के रंगों का पालन करता है",
     tone_low: "स्वतः रंग चयन के लिए सिस्टम संस्करण बहुत पुराना है",
     clear_fail: "—",

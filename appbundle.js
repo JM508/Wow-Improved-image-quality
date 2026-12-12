@@ -1827,6 +1827,7 @@ const SETTINGS_JS = `
     if (key === "mirror") return tr("line_mirror");
     if (key === "main") return tr("line_main");
     if (key === "github") return tr("line_github");
+    if (key === "ghproxy") return tr("line_ghproxy");
     return key || "";
   }
   function cleanOn() {
