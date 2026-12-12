@@ -164,6 +164,9 @@ public class MainActivity extends Activity {
   /* 清单 20 秒够用，移动网络下 DNS 和握手会抖。下载放到 60 秒，免得慢速时
      读超时把连接掐了 */
   private static final int NET_TIMEOUT_MS = 20000;
+  /* 清单只有一两 KB，8 秒足够：三源各等 20 秒的话最坏一分钟页面毫无反馈，
+     期间再点检查更新会被静默忽略 */
+  private static final int MANIFEST_TIMEOUT_MS = 8000;
   private static final int DOWNLOAD_TIMEOUT_MS = 60000;
   /* 线路测速：只取开头一小段（默认 256KB）计时，不把整包拉下来。
      并发跑三条，谁先拿到这一段谁排前面；超时或失败的排后面但不删，
@@ -2242,9 +2245,11 @@ public class MainActivity extends Activity {
 
   private JSONObject fetchJson(String url) throws Exception {
     Exception last = null;
-    /* 三条清单源依次试：镜像 → raw 直连 → 代理上的 raw。任何一条读到就用，
-       全挂了才把最后一个异常抛给界面。 */
-    String[] sources = { url, UPDATE_MANIFEST_GH, UPDATE_MANIFEST_GH_PROXY };
+    /* 三条清单源依次试：镜像 → 代理上的 raw → raw 直连。任何一条读到就用，
+       全挂了才把最后一个异常抛给界面。
+       代理排在直连前面：境内 raw 直连常年被污染或整条不通，先试它等于每次
+       都白等一个超时；代理前缀取 GH_PROXIES[0]，走的还是同一份文件。 */
+    String[] sources = { url, UPDATE_MANIFEST_GH_PROXY, UPDATE_MANIFEST_GH };
     for (String u : sources) {
       if (u == null || u.trim().isEmpty()) continue;
       try {
@@ -2260,8 +2265,8 @@ public class MainActivity extends Activity {
   private JSONObject fetchJsonOnce(String url) throws Exception {
     URL u = new URL(url + (url.indexOf('?') >= 0 ? "&" : "?") + "v=" + System.currentTimeMillis());
     HttpURLConnection c = (HttpURLConnection) u.openConnection();
-    c.setConnectTimeout(NET_TIMEOUT_MS);
-    c.setReadTimeout(NET_TIMEOUT_MS);
+    c.setConnectTimeout(MANIFEST_TIMEOUT_MS);
+    c.setReadTimeout(MANIFEST_TIMEOUT_MS);
     c.setInstanceFollowRedirects(true);
     c.setRequestProperty("Accept", "application/json");
     c.setRequestProperty("Cache-Control", "no-cache");
