@@ -370,6 +370,13 @@ html[data-theme="dark"] .st-diag-lv.is-crash { color: #ff8a80; }
   color: var(--secondary, #8e8e93);
 }
 .st-dlg-size:empty { display: none; }
+/* 线路测速状态：跟大小同行的小字，测速中/最快线路都放这儿 */
+.st-dlg-speed {
+  margin: 4px 0 0; font-size: 12px; text-align: center;
+  color: var(--secondary, #8e8e93);
+  font-variant-numeric: tabular-nums;
+}
+.st-dlg-speed[hidden] { display: none; }
 /* 确认弹窗没有备注那一行，正文自己把下边距撑开 */
 #st-cf .st-dlg-p { margin-bottom: 18px; }
 .st-dlg-prog { margin: 4px 0 16px; }
@@ -1060,6 +1067,7 @@ const SETTINGS_HTML = (aboutList) => `
       <div class="st-dlg-log-b" id="st-dlg-n"></div>
     </div>
     <p class="st-dlg-size" id="st-dlg-size"></p>
+    <p class="st-dlg-speed" id="st-dlg-speed" hidden></p>
     <div class="st-dlg-prog" id="st-dlg-prog" hidden>
       <div class="st-dlg-track"><span class="st-dlg-fill" id="st-dlg-fill"></span></div>
       <p class="st-dlg-prog-t" id="st-dlg-prog-t"></p>
@@ -1812,6 +1820,13 @@ const SETTINGS_JS = `
     if (n >= 1048576) return (Math.round(n / 104857.6) / 10) + " MB";
     return Math.round(n / 1024) + " KB";
   }
+  /* 线路标识翻成本地名，键跟原生回传的 mirror/main/github 对应 */
+  function lineName(key) {
+    if (key === "mirror") return tr("line_mirror");
+    if (key === "main") return tr("line_main");
+    if (key === "github") return tr("line_github");
+    return key || "";
+  }
   function cleanOn() {
     if (window.WowNative && typeof window.WowNative.getAutoCleanApk === "function") {
       try { return !!window.WowNative.getAutoCleanApk(); } catch (e) {}
@@ -1846,7 +1861,8 @@ const SETTINGS_JS = `
   var autoChecking = false;
   /* 下载活在原生线程，弹窗随时可开可关；这份状态是唯一真源，
      phase: idle / found / downloading / verifying / done / failed */
-  var up = { phase: "idle", rel: null, pct: 0, version: "", where: "", msg: "", seq: 0 };
+  var up = { phase: "idle", rel: null, pct: 0, version: "", where: "", msg: "", seq: 0,
+             speedState: "", speedBest: "", speedCode: -1 };
   var SKIP_KEY = "wow.upscale.skipVer";
 
   var dlg = document.getElementById("st-dlg");
@@ -1968,6 +1984,20 @@ const SETTINGS_JS = `
         sizeEl.textContent = sz > 0 ? "安装包 " + sizeText(sz) : "";
       }
     }
+    /* 线路测速结果：只跟当前版本对得上时才显示，旧一轮的结果不串进来 */
+    var speedEl = document.getElementById("st-dlg-speed");
+    if (speedEl) {
+      var mine = up.rel && up.speedCode === up.rel.versionCode;
+      var showSpeed = !!mine && up.phase === "found";
+      speedEl.hidden = !showSpeed;
+      if (showSpeed) {
+        if (up.speedState === "testing") speedEl.textContent = tr("speed_testing");
+        else if (up.speedState === "done" && up.speedBest) {
+          speedEl.textContent = tr("speed_best", { line: lineName(up.speedBest) });
+        } else if (up.speedState === "done") speedEl.textContent = tr("speed_fail");
+        else speedEl.hidden = true;
+      }
+    }
 
     var showProg = up.phase === "downloading" || up.phase === "verifying";
     if (prog) prog.hidden = !showProg;
@@ -2016,6 +2046,7 @@ const SETTINGS_JS = `
 
   function resetUp() {
     up.phase = "idle"; up.rel = null; up.pct = 0; up.version = ""; up.where = ""; up.msg = "";
+    up.speedState = ""; up.speedBest = ""; up.speedCode = -1;
   }
 
   window.__wowUpdate = function (ev) {
@@ -2041,6 +2072,16 @@ const SETTINGS_JS = `
       /* 手动点检查更新也弹窗；自动检查尊重「跳过此版本」 */
       if (auto && skippedVersion() === d.versionName) return;
       showDlg();
+      return;
+    }
+    if (ev.type === "speed") {
+      /* 测速是 check 之后的异步回传，只更新弹窗里那行小字。
+         版本号对不上说明是上一轮检查的迟到结果，直接丢掉。 */
+      if (!up.rel || up.rel.versionCode !== d.versionCode) return;
+      up.speedState = d.state || "";
+      up.speedBest = d.best || "";
+      up.speedCode = d.versionCode;
+      if (up.phase === "found") renderDlg();
       return;
     }
     if (ev.type === "progress") {

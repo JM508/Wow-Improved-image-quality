@@ -58,6 +58,7 @@ import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 import androidx.webkit.WebViewFeature;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -85,6 +86,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -163,6 +166,11 @@ public class MainActivity extends Activity {
      读超时把连接掐了 */
   private static final int NET_TIMEOUT_MS = 20000;
   private static final int DOWNLOAD_TIMEOUT_MS = 60000;
+  /* 线路测速：只取开头一小段（默认 256KB）计时，不把整包拉下来。
+     并发跑三条，谁先拿到这一段谁排前面；超时或失败的排后面但不删，
+     正式下载仍会依次兜底。探测本身有独立短超时，不跟整包下载混用。 */
+  private static final int PROBE_BYTES = 256 * 1024;
+  private static final int PROBE_TIMEOUT_MS = 8000;
 
   /* 系统弹出「允许安装未知应用」时，先把包记在这儿，回到前台再接着装。
      路径同时落 SharedPreferences：去开关页那段时间进程可能被系统回收，
@@ -194,6 +202,10 @@ public class MainActivity extends Activity {
   /* 更新检查防重入：JS 侧有 phase 保护，原生桥本身也要挡住并发调用 */
   private final java.util.concurrent.atomic.AtomicBoolean updateChecking =
       new java.util.concurrent.atomic.AtomicBoolean(false);
+  /* 测速排序出的下载线路 URL（快->慢）。只在本次清单版本内有效，
+     版本变了就清掉。用户点下载时优先按这个顺序试，失败仍依次兜底。 */
+  private volatile String[] rankedSources;
+  private volatile int rankedCode = -1;
 
   @SuppressLint("SetJavaScriptEnabled")
   @Override
@@ -1900,6 +1912,12 @@ public class MainActivity extends Activity {
                 + ")，本地 " + localVersionName() + " (" + local
                 + ")，hasUpdate=" + (remote > local));
             emit("check", d);
+            /* 有新版就顺手测一下三条下载线路，挑最快的排到前面。
+               测速在后台并发跑，结果 emit("speed") 回页面；这条检查线程
+               等它跑完才释放 updateChecking，期间重复点击会被挡掉。 */
+            if (remote > local) {
+              probeSources(m.optString("url", ""), m.optString("ghUrl", ""), remote);
+            }
           } catch (Exception e) {
             Diag.error("Update", "检查更新失败: " + e.getMessage(), e);
             JSONObject ed = errOf("check", e);
@@ -1949,13 +1967,10 @@ public class MainActivity extends Activity {
             Diag.info("Update", "开始下载 v" + expectCode + "，预期 " + size + "B");
             clearDir(dir);
             out = target;
-            /* 三条下载地址依次试：镜像 → 主站 → GitHub Release。
-               每条失败都清掉半截包再试下一条，全失败才把最后一个异常抛出去。 */
-            String alt = altUrl(url);
-            ArrayList<String> sources = new ArrayList<String>();
-            sources.add(url);
-            if (alt != null && !alt.equals(url)) sources.add(alt);
-            if (ghUrl != null && !ghUrl.trim().isEmpty()) sources.add(ghUrl.trim());
+            /* 三条下载地址依次试：先按测速排序，没测速结果就退回
+               镜像 → 主站 → GitHub Release。每条失败都清掉半截包再试下一条，
+               全失败才把最后一个异常抛出去。测速只影响先后顺序，不删线路。 */
+            ArrayList<String> sources = rankedSources(expectCode, url, ghUrl);
             long got = -1;
             Exception last = null;
             for (String u : sources) {
@@ -2015,6 +2030,148 @@ public class MainActivity extends Activity {
   }
 
   /* 检查更新：网络 / 校验 / 安装 */
+
+  /* 并发测速三条下载线路：各取开头一小段，按吞吐排顺序。
+     结果缓存给 downloadUpdate 用（只在同一版本号内有效），同时 emit("speed")
+     把每条线路的情况回给页面。测速失败不挡下载：没有结果就退回清单原顺序。 */
+  private void probeSources(String url, String ghUrl, int expectCode) {
+    final String mirror = url;
+    final String main = altUrl(url);
+    final String gh = (ghUrl == null || ghUrl.trim().isEmpty()) ? null : ghUrl.trim();
+
+    final ArrayList<String> urls = new ArrayList<String>();
+    final ArrayList<String> keys = new ArrayList<String>();
+    if (mirror != null && !mirror.trim().isEmpty()) { urls.add(mirror); keys.add("mirror"); }
+    if (main != null && !main.equals(mirror)) { urls.add(main); keys.add("main"); }
+    if (gh != null) { urls.add(gh); keys.add("github"); }
+    final int n = urls.size();
+    if (n == 0) return;
+
+    JSONObject testing = new JSONObject();
+    try {
+      testing.put("state", "testing");
+      testing.put("versionCode", expectCode);
+    } catch (Exception ignore) {}
+    emit("speed", testing);
+
+    final long[] bytes = new long[n];
+    final long[] spent = new long[n];
+    final boolean[] ok = new boolean[n];
+    final CountDownLatch latch = new CountDownLatch(n);
+    for (int i = 0; i < n; i++) {
+      final int idx = i;
+      final String target = urls.get(i);
+      new Thread(new Runnable() {
+        @Override
+        public void run() {
+          try {
+            long[] r = probeOne(target);
+            bytes[idx] = r[0];
+            spent[idx] = r[1];
+            ok[idx] = r[0] > 0 && r[1] > 0;
+          } catch (Exception e) {
+            ok[idx] = false;
+            Diag.warn("Update", "测速失败 " + keys.get(idx) + ": " + e.getMessage(), null);
+          } finally {
+            latch.countDown();
+          }
+        }
+      }).start();
+    }
+    try {
+      latch.await(PROBE_TIMEOUT_MS + 2000, TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+
+    final long[] bps = new long[n];
+    for (int i = 0; i < n; i++) {
+      bps[i] = ok[i] ? Math.round(bytes[i] * 1000.0 / spent[i]) : 0;
+    }
+    Integer[] order = new Integer[n];
+    for (int i = 0; i < n; i++) order[i] = i;
+    Arrays.sort(order, new Comparator<Integer>() {
+      @Override
+      public int compare(Integer a, Integer b) {
+        if (ok[a] != ok[b]) return ok[a] ? -1 : 1;
+        if (bps[a] > bps[b]) return -1;
+        if (bps[a] < bps[b]) return 1;
+        return a - b;
+      }
+    });
+
+    ArrayList<String> ranked = new ArrayList<String>();
+    JSONArray lines = new JSONArray();
+    for (int i = 0; i < n; i++) {
+      int idx = order[i];
+      ranked.add(urls.get(idx));
+      JSONObject one = new JSONObject();
+      try {
+        one.put("key", keys.get(idx));
+        one.put("ok", ok[idx]);
+        one.put("bps", bps[idx]);
+      } catch (Exception ignore) {
+      }
+      lines.put(one);
+    }
+    rankedSources = ranked.toArray(new String[n]);
+    rankedCode = expectCode;
+
+    JSONObject done = new JSONObject();
+    try {
+      done.put("state", "done");
+      done.put("versionCode", expectCode);
+      done.put("best", ok[order[0]] ? keys.get(order[0]) : "");
+      done.put("lines", lines);
+    } catch (Exception ignore) {
+    }
+    emit("speed", done);
+    Diag.info("Update", "测速完成，最快线路: " + done.optString("best", "无"));
+  }
+
+  /* 取一个 URL 开头的一小段计时，返回 {拿到的字节数, 耗时毫秒}。
+     服务器不认 Range 时会回 200 整包，这里读够一段就断开，不把整包拉下来。 */
+  private long[] probeOne(String raw) throws IOException {
+    URL u = resolveUrl(raw);
+    HttpURLConnection c = (HttpURLConnection) u.openConnection();
+    c.setConnectTimeout(PROBE_TIMEOUT_MS);
+    c.setReadTimeout(PROBE_TIMEOUT_MS);
+    c.setInstanceFollowRedirects(true);
+    c.setRequestProperty("Range", "bytes=0-" + (PROBE_BYTES - 1));
+    c.setRequestProperty("Accept-Encoding", "identity");
+    c.setRequestProperty("Cache-Control", "no-cache");
+    InputStream in = null;
+    long t0 = System.currentTimeMillis();
+    try {
+      int code = c.getResponseCode();
+      if (code != 200 && code != 206) throw new IOException("探测返回 HTTP " + code);
+      in = new BufferedInputStream(c.getInputStream(), 32 * 1024);
+      byte[] buf = new byte[32 * 1024];
+      long got = 0;
+      int r;
+      while (got < PROBE_BYTES && (r = in.read(buf)) > 0) got += r;
+      return new long[] { got, Math.max(1, System.currentTimeMillis() - t0) };
+    } finally {
+      if (in != null) try { in.close(); } catch (IOException ignore) {}
+      c.disconnect();
+    }
+  }
+
+  /* 下载线路顺序：优先用本次版本测速排好的结果；版本对不上或没测过，
+     就退回清单原顺序（镜像 → 主站 → GitHub Release）。 */
+  private ArrayList<String> rankedSources(int expectCode, String url, String ghUrl) {
+    ArrayList<String> fallback = new ArrayList<String>();
+    if (url != null && !url.trim().isEmpty()) fallback.add(url);
+    String alt = altUrl(url);
+    if (alt != null && !alt.equals(url) && !fallback.contains(alt)) fallback.add(alt);
+    if (ghUrl != null && !ghUrl.trim().isEmpty() && !fallback.contains(ghUrl.trim())) {
+      fallback.add(ghUrl.trim());
+    }
+    if (rankedCode == expectCode && rankedSources != null && rankedSources.length > 0) {
+      return new ArrayList<String>(Arrays.asList(rankedSources));
+    }
+    return fallback;
+  }
 
   private void emit(String type, JSONObject data) {
     JSONObject o = new JSONObject();
