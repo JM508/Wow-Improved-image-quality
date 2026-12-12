@@ -1906,6 +1906,9 @@ public class MainActivity extends Activity {
             /* GitHub Release 的 APK 地址，两个镜像源都下不动时的第三备 */
             d.put("ghUrl", m.optString("ghUrl", ""));
             d.put("notes", m.optString("notes", ""));
+            /* 更新日志正文（Release body 原文 Markdown）。前端优先渲染这个字段，
+               漏传就会退回 notes 那句一行摘要，弹窗看起来和发行说明对不上 */
+            d.put("changelog", m.optString("changelog", ""));
             d.put("currentName", localVersionName());
             d.put("currentCode", local);
             Diag.info("Update", "远端 " + m.optString("versionName", "?") + " (" + remote
