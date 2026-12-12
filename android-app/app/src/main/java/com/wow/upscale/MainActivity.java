@@ -192,6 +192,11 @@ public class MainActivity extends Activity {
      屏幕点亮时也能开着，代价是多耗一点电，设置里由用户自己决定。 */
   private PowerManager.WakeLock wakeLock;
   private WifiManager.WifiLock wifiLock;
+  /* 点了开关会跳去系统「忽略电池优化」页，回来时才知道给没给。
+     keepAwaiting=正在等结果，keepLeft=确实离开过应用（透明页不会触发
+     onPause，光看 onResume 会把刚弹出的那一刻误判成「用户已返回」）。 */
+  private boolean keepAwaiting;
+  private boolean keepLeft;
   /* 页面画在自己的底色上，系统栏那一条由这层背景补色，WebView 只占安全区：
      Android 15+ 强制沉浸式，setStatusBarColor 会被系统忽略、页面会顶到状态栏底下，
      滚动时内容从图标后面穿过去，看起来就是「状态栏透明」。 */
@@ -1448,7 +1453,9 @@ public class MainActivity extends Activity {
       }
     }
 
-    /* 锁屏保活：开关存本机，锁由 Activity 持有，关掉时立刻还回去 */
+    /* 锁屏保活：开关存本机，锁由 Activity 持有，关掉时立刻还回去。
+       开启时如果还没有「忽略电池优化」豁免，跳系统页让用户点允许；
+       点了不允许直接返回，onResume 会把开关和锁一起撤销（见 checkKeepExempt）。 */
     @JavascriptInterface
     public boolean getKeepAwake() {
       return prefs().getBoolean(K_KEEP, false);
@@ -1458,7 +1465,12 @@ public class MainActivity extends Activity {
     public String setKeepAwake(boolean on) {
       prefs().edit().putBoolean(K_KEEP, on).apply();
       applyKeepAwake();
-      if (on) askBatteryExempt();
+      if (on) {
+        askBatteryExempt();
+      } else {
+        keepAwaiting = false;
+        keepLeft = false;
+      }
       return on ? "on" : "off";
     }
 
@@ -2741,6 +2753,8 @@ public class MainActivity extends Activity {
 
   private void askBatteryExempt() {
     if (batteryExempt()) return;
+    keepAwaiting = true;
+    keepLeft = false;
     runOnUiThread(new Runnable() {
       @Override
       public void run() {
@@ -2752,16 +2766,42 @@ public class MainActivity extends Activity {
           try {
             startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
           } catch (Throwable ignore) {
+            /* 两种入口都打不开：豁免这条路走不通，开关别停在开着的状态 */
+            checkKeepExempt(true);
           }
         }
       }
     });
   }
 
+  /* 从「忽略电池优化」页回来，核对豁免结果：没给就把开关和锁一起撤掉，
+     并把页面上的开关拨回去。force=true 用于系统页压根没打开的情况。 */
+  private void checkKeepExempt(boolean force) {
+    if (!keepAwaiting && !force) return;
+    if (!force && !keepLeft) return;
+    keepAwaiting = false;
+    keepLeft = false;
+    if (batteryExempt()) return;
+    prefs().edit().putBoolean(K_KEEP, false).apply();
+    releaseKeepAwake();
+    if (web != null) {
+      web.evaluateJavascript("window.__wowKeepChanged&&window.__wowKeepChanged(false)", null);
+    }
+  }
+
+  /* 跳系统页时会先 onPause：记下「确实离开过」，onResume 才敢按结果判定 */
+  @Override
+  protected void onPause() {
+    super.onPause();
+    if (keepAwaiting) keepLeft = true;
+  }
+
   /* 从「安装未知应用」开关页回来：刚才下好的包直接接着装 */
   @Override
   protected void onResume() {
     super.onResume();
+    /* 刚从「忽略电池优化」页回来：先按豁免结果定开关，再按最终状态拿锁 */
+    checkKeepExempt(false);
     /* 进程被回收后重建，接着按设置把锁拿回来 */
     applyKeepAwake();
     /* 进程被回收过的话字段是空的，从磁盘把待装的包捞回来 */

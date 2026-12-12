@@ -1532,6 +1532,15 @@ const SETTINGS_JS = `
   function renderKeep() {
     setSw(keepSw, keepOn);
   }
+  /* 系统页里点了「不允许」直接返回：原生撤掉开关和锁后回调这里，
+     页面跟着拨回关闭，并说明一句为什么没开成。 */
+  window.__wowKeepChanged = function (on) {
+    var was = keepOn;
+    keepOn = !!on;
+    try { localStorage.setItem(KKEY, keepOn ? "1" : "0"); } catch (e) {}
+    renderKeep();
+    if (!keepOn && was) toast(tr("toast_keep_denied"));
+  };
   if (keepRow) {
     keepRow.addEventListener("click", function () {
       var want = !keepOn;
